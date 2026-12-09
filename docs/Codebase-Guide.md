@@ -83,7 +83,8 @@ The SMS feature has a few moving parts. This is what happens when a bank SMS arr
 
 Around it:
 
-- **The form:** the SMS settings are in [`AccountSmsSettings.kt`](../temp/legacy-code/src/main/java/com/ivy/legacy/legacy/ui/theme/modal/edit/AccountSmsSettings.kt), shown by `AccountModal`. `SmsTesterModal` and `SmsSamplePickerModal` share the inbox list.
+- **The form:** the SMS settings are in [`AccountSmsSettings.kt`](../temp/legacy-code/src/main/java/com/ivy/legacy/legacy/ui/theme/modal/edit/AccountSmsSettings.kt), shown by `AccountModal`. `SmsTesterModal`, `SmsSamplePickerModal` and `LoadSmsTransactionModal` share the inbox list (`SmsPicker`, narrowed by one or more `SmsSenderRule`s) and ask for access through `rememberSmsAccess`.
+- **Load from SMS:** the SMS button on a new transaction opens [`LoadSmsTransactionModal`](../temp/legacy-code/src/main/java/com/ivy/legacy/legacy/ui/theme/modal/edit/LoadSmsTransactionModal.kt). [`SmsAccountMatcher`](../temp/legacy-code/src/main/java/com/ivy/legacy/sms/SmsAccountMatch.kt) picks the account with the receiver's sender and SIM checks, minus the receiving number, auto-listen and empty sender filters, and parses with `SmsParser`. `EditTransactionViewModel` fills the form from the result (`OnLoadFromSms`).
 - **The tester runs the same parser** with the form's unsaved values. If you change parsing, change `SmsParser`, not the receiver or the tester, so they can't drift apart.
 - **The review queue** is a SharedPreferences list. A transaction leaves it when **Save** is tapped on its edit screen (`EditTransactionViewModel`), when it's deleted there, or when its notification is swiped away (`SmsNotificationDismissedReceiver`). `SmsNotificationRestoreReceiver` and `RootViewModel` post the notifications again after a reboot, an update or on app start.
 - **Tapping a notification** opens the app through `RootViewModel`, which reads the intent extras (`EXTRA_EDIT_TRANSACTION_ID`, the out-of-sync extras) and navigates.
@@ -125,8 +126,8 @@ Receivers declared in the manifest: `SmsReceiver` (`SMS_RECEIVED`), `SmsNotifica
 | Permission | Used for | Asked for |
 |---|---|---|
 | `RECEIVE_SMS` | `SmsReceiver` | Never by the app. People allow SMS in Android's settings. |
-| `READ_SMS` | Inbox list in the SMS tester and **SAMPLE SMS** | When either opens |
-| `READ_CONTACTS` | Matching senders by contact name | With the SMS tester and **SAMPLE SMS**. **PICK** uses Android's contact picker, which needs no permission. |
+| `READ_SMS` | Inbox list in the SMS tester, **SAMPLE SMS** and Load from SMS | When one of them opens |
+| `READ_CONTACTS` | Matching senders by contact name | With the SMS tester, **SAMPLE SMS** and Load from SMS. **PICK** uses Android's contact picker, which needs no permission. |
 | `READ_PHONE_STATE`, `READ_PHONE_NUMBERS` | SIM list and receiving number | When the SIM list or **SAMPLE SMS** opens |
 | `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | **Add location**, SMS location | On **Add location**, or when **Location** is ticked in the Capture menu |
 | `ACCESS_BACKGROUND_LOCATION` | SMS location while the app is closed | After foreground location, from the Capture menu |

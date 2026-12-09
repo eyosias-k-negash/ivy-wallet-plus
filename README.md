@@ -19,6 +19,7 @@ Turn on **Auto Listen to SMS** for an account, and every matching SMS from your 
 - **Works with any bank or wallet.** You describe its SMS with regular expressions, using named groups like `amount`, `balance` and `day`, and can share them as a JSON config. [Writing SMS patterns →](docs/SMS-Patterns.md)
 - **Built-in tester.** Try your patterns on any SMS in your inbox and see what each one matched, step by step, before you save.
 - **Set up from a sample.** Pick one of your bank's messages, and the sender and SIM are filled in for you.
+- **Load from an SMS.** On a new transaction, pick an SMS from your inbox and the matching account's patterns fill it in, even with listening off.
 - **More than the amount.** Each transaction can also get the SMS's date and description, the phone's location, and any fee, saved as its own expense.
 - **Out-of-sync warnings.** When the balance in the SMS is 10 or more away from the app's, a notification says so, and one tap opens the transaction that fixes it.
 - **Nothing slips by.** A transaction's notification stays until you've reviewed it, even after a reboot.
