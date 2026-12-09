@@ -5,7 +5,7 @@ This guide explains the features Ivy Wallet Plus adds to Ivy Wallet and how to u
 - [Transactions](#transactions): [attachments](#attachments), [locations](#locations), [changing a transaction's type](#changing-a-transactions-type), [tag picker](#tag-picker)
 - [Transactions from bank SMS](#transactions-from-bank-sms): [setup](#set-it-up), [patterns](#patterns), [testing](#test-your-patterns), [what happens](#what-happens-when-an-sms-arrives), [fees](#fees), [permissions](#permissions), [out-of-sync warnings](#out-of-sync-warnings)
 - [Accounts](#accounts): [descriptions](#account-descriptions), [balance on any day](#account-balance-on-any-day)
-- [Planned payments and budgets](#planned-payments-and-budgets): [overdue alerts](#overdue-planned-payment-alerts), [planned payments in budgets](#planned-payments-in-budgets)
+- [Planned payments and budgets](#planned-payments-and-budgets): [overdue alerts](#overdue-planned-payment-alerts), [merging with a transaction](#merging-a-planned-payment-into-a-transaction), [planned payments in budgets](#planned-payments-in-budgets)
 - [Home and reports](#home-and-reports): [tags left out of income and expense](#tags-left-out-of-income-and-expense), [reports filter](#reports-filter)
 - [Notifications](#notifications)
 - [Ivy Wallet+ name and logo](#ivy-wallet-name-and-logo)
@@ -161,6 +161,26 @@ Every morning at 9:00, the app checks for planned payments that are past their d
 - **Clears itself:** paying or skipping a payment anywhere in the app removes its notification right away. Opening the app also clears notifications for payments you edited or deleted.
 - **Priority:** the notifications use their own high-importance channel, **Overdue planned payments**, and pop up on screen. To let them through Do Not Disturb, add Ivy Wallet+ to Do Not Disturb's allowed apps, or allow reminders there.
 - **Off switch:** turn them off with **Settings → Show notifications** in the app, which also stops the daily transaction reminder, or turn off just this channel in Android's notification settings for the app.
+
+### Merging a planned payment into a transaction
+
+When a planned payment is paid, a bank SMS often records it too, and paying the planned payment as well would count it twice. Instead, merge the planned payment into the SMS transaction (or any income or expense you're adding or editing).
+
+1. Open the transaction. Below **Add location**, tap **Merge with a planned payment**.
+2. Pick a planned payment. The list has the pending ones of the same type (expense or income): everything overdue, and what's upcoming until the end of this month, as on Home.
+3. The screen fills in the merged transaction. Check it, change anything you like, then tap **Save** (or **Add** for a new transaction).
+
+Only saving merges them. Until then, the planned payment stays in Upcoming or Overdue, and an open transaction's changes aren't saved, so leaving the screen discards them. Picking **Don't merge** or another planned payment undoes the merge, except for fields you changed since.
+
+How each field is merged, where a source wins only if it has a value:
+
+| Field | Comes from |
+|---|---|
+| Account, attachment, amount, date, location | The transaction |
+| Title, category, tags | The planned payment. Its tags replace the transaction's, so an SMS transaction's auto tag goes if the planned payment has tags of its own. |
+| Description | Both, the transaction's first, each on its own line |
+
+After saving, the planned payment leaves Upcoming and Overdue as if it was paid, and its overdue notification goes away. A one-time planned payment is then done. A recurring one moves on to its next date.
 
 ### Planned payments in budgets
 

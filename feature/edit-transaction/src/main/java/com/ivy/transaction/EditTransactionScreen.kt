@@ -45,6 +45,7 @@ import com.ivy.data.model.Category
 import com.ivy.data.model.Location
 import com.ivy.data.model.Tag
 import com.ivy.data.model.TagId
+import com.ivy.data.model.TransactionId
 import com.ivy.design.api.LocalTimeConverter
 import com.ivy.design.l0_system.Orange
 import com.ivy.design.l0_system.UI
@@ -288,7 +289,13 @@ fun BoxWithConstraintsScope.EditTransactionScreen(screen: EditTransactionScreen)
         },
         attachmentUrl = uiState.attachmentUrl,
         location = uiState.location,
-        cameraTempUri = viewModel.cameraTempUri
+        cameraTempUri = viewModel.cameraTempUri,
+        showPlannedPaymentMerge = uiState.showPlannedPaymentMerge,
+        pendingPlannedPayments = uiState.pendingPlannedPayments,
+        selectedPlannedPaymentId = uiState.selectedPlannedPaymentId,
+        onSelectPlannedPayment = {
+            viewModel.onEvent(EditTransactionViewEvent.OnPlannedPaymentSelected(it))
+        }
     )
 }
 
@@ -349,6 +356,10 @@ private fun BoxWithConstraintsScope.UI(
     onRemoveLocation: () -> Unit = {},
     attachmentUrl: String? = null,
     location: Location? = null,
+    showPlannedPaymentMerge: Boolean = false,
+    pendingPlannedPayments: ImmutableList<PendingPlannedPayment> = persistentListOf(),
+    selectedPlannedPaymentId: TransactionId? = null,
+    onSelectPlannedPayment: (TransactionId?) -> Unit = {},
     loanData: EditTransactionDisplayLoan = EditTransactionDisplayLoan(),
     backgroundProcessing: Boolean = false,
     hasChanges: Boolean = false,
@@ -402,7 +413,8 @@ private fun BoxWithConstraintsScope.UI(
             UUID.randomUUID()
         }
 
-    var titleTextFieldValue by remember(initialTitle) {
+    // Picking a planned payment to merge can change the title, even to the one it was loaded with
+    var titleTextFieldValue by remember(initialTitle, selectedPlannedPaymentId) {
         mutableStateOf(
             TextFieldValue(
                 initialTitle ?: ""
@@ -562,6 +574,17 @@ private fun BoxWithConstraintsScope.UI(
                 text = location.name ?: stringResource(R.string.location_attached),
                 onClick = { onViewLocation(location) },
                 onLongClick = { showRemoveLocationConfirm = true }
+            )
+        }
+
+        if (showPlannedPaymentMerge) {
+            Spacer(Modifier.height(12.dp))
+
+            PlannedPaymentMergePane(
+                plannedPayments = pendingPlannedPayments,
+                selected = pendingPlannedPayments.find { it.id == selectedPlannedPaymentId },
+                editMode = screen.initialTransactionId != null,
+                onSelect = onSelectPlannedPayment
             )
         }
 

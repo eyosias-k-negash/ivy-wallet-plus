@@ -36,12 +36,16 @@ import com.ivy.data.repository.mapper.TagMapper
 import com.ivy.data.repository.mapper.TransactionMapper
 import com.ivy.domain.features.Features
 import com.ivy.legacy.data.EditTransactionDisplayLoan
+import com.ivy.legacy.data.model.TimePeriod
+import com.ivy.legacy.data.model.toUTCCloseTimeRange
 import com.ivy.legacy.datamodel.Account
 import com.ivy.legacy.datamodel.temp.toDomain
+import com.ivy.legacy.datamodel.temp.toLegacyDomain
 import com.ivy.legacy.domain.deprecated.logic.AccountCreator
 import com.ivy.legacy.sms.SmsReviewQueue
 import com.ivy.legacy.utils.computationThread
 import com.ivy.legacy.utils.ioThread
+import com.ivy.legacy.utils.ivyMinTime
 import com.ivy.legacy.utils.toLowerCaseLocal
 import com.ivy.legacy.utils.uiThread
 import com.ivy.navigation.EditTransactionScreen
@@ -52,6 +56,7 @@ import com.ivy.ui.R
 import com.ivy.ui.time.impl.DateTimePicker
 import com.ivy.wallet.domain.action.account.AccountByIdAct
 import com.ivy.wallet.domain.action.account.AccountsAct
+import com.ivy.wallet.domain.action.global.StartDayOfMonthAct
 import com.ivy.wallet.domain.action.transaction.TrnByIdAct
 import com.ivy.wallet.domain.data.CustomExchangeRateState
 import com.ivy.wallet.domain.deprecated.logic.CategoryCreator
@@ -120,6 +125,7 @@ class EditTransactionViewModel @Inject constructor(
     private val timeProvider: TimeProvider,
     private val dateTimePicker: DateTimePicker,
     private val smsReviewQueue: SmsReviewQueue,
+    private val startDayOfMonthAct: StartDayOfMonthAct,
 ) : ComposeViewModel<EditTransactionViewState, EditTransactionViewEvent>() {
 
     private var transactionType by mutableStateOf(TransactionType.EXPENSE)
@@ -154,6 +160,16 @@ class EditTransactionViewModel @Inject constructor(
     // receiving it whichever accounts or exchange rate are picked, until an amount is entered
     // for the source.
     private var receivedAmount: Double? = null
+
+    // Merging a pending planned payment into this transaction, so it isn't recorded twice.
+    // Picking one fills in the merged fields; it's merged and stops being pending only when
+    // Save (or Add) is tapped. Until then, edit mode doesn't auto-save and tags stay in memory.
+    private var plannedMergeAvailable by mutableStateOf(false)
+    private var pendingPlannedPayments by mutableStateOf<ImmutableList<PendingPlannedPayment>>(
+        persistentListOf()
+    )
+    private var pendingPlannedTransactions: Map<UUID, Transaction> = emptyMap()
+    private var plannedMerge by mutableStateOf<PlannedMerge?>(null)
 
     // The camera always writes to the same temp file, so its URI is fixed. Keeping it out of
     // state means it's ready on the first "Take photo" tap and after process death.
@@ -224,6 +240,7 @@ class EditTransactionViewModel @Inject constructor(
             }
             display(loadedTransaction!!)
 
+            loadPendingPlannedPayments(loadedTransaction!!)
         }
     }
 
@@ -287,8 +304,18 @@ class EditTransactionViewModel @Inject constructor(
             tags = getTags(),
             transactionAssociatedTags = getTransactionAssociatedTags(),
             attachmentUrl = attachmentUrl,
-            location = location
+            location = location,
+            // Planned payments are incomes or expenses, so a transfer can't take one
+            showPlannedPaymentMerge = plannedMergeAvailable &&
+                    transactionType != TransactionType.TRANSFER,
+            pendingPlannedPayments = getPendingPlannedPayments(),
+            selectedPlannedPaymentId = plannedMerge?.planned?.id?.let(::TransactionId),
         )
+    }
+
+    @Composable
+    private fun getPendingPlannedPayments(): ImmutableList<PendingPlannedPayment> {
+        return pendingPlannedPayments.filter { it.type == transactionType }.toImmutableList()
     }
 
     @Composable
@@ -413,8 +440,9 @@ class EditTransactionViewModel @Inject constructor(
 
             is EditTransactionViewEvent.OnTitleChanged -> onTitleChanged(event.newTitle)
             is EditTransactionViewEvent.OnToAccountChanged -> onToAccountChanged(event.newAccount)
-            // Only the Save button counts as reviewing an SMS transaction, not edit mode's auto-saves
-            is EditTransactionViewEvent.Save -> save(event.closeScreen, markReviewed = true)
+            // Only the Save button reviews an SMS transaction and merges a planned payment,
+            // not edit mode's auto-saves
+            is EditTransactionViewEvent.Save -> save(event.closeScreen, manualSave = true)
             is EditTransactionViewEvent.SetHasChanges -> setHasChanges(event.hasChangesValue)
             is EditTransactionViewEvent.UpdateExchangeRate -> updateExchangeRate(event.exRate)
             is EditTransactionViewEvent.TagEvent -> handleTagEvent(event)
@@ -429,6 +457,8 @@ class EditTransactionViewModel @Inject constructor(
             EditTransactionViewEvent.OnRemoveLocation -> onRemoveLocation()
             EditTransactionViewEvent.OnCaptureLocation -> captureLocation()
             is EditTransactionViewEvent.OnViewLocation -> onViewLocation(event.location)
+            is EditTransactionViewEvent.OnPlannedPaymentSelected ->
+                onPlannedPaymentSelected(event.plannedTransactionId)
         }
     }
 
@@ -719,6 +749,11 @@ class EditTransactionViewModel @Inject constructor(
         if (newTransactionType == transactionType) return
 
         viewModelScope.launch {
+            // The picked planned payment isn't listed for the new type anymore
+            if (plannedMerge?.planned?.type != newTransactionType) {
+                selectPlannedPayment(null)
+            }
+
             val converted = convertTransactionType(
                 from = transactionType,
                 to = newTransactionType,
@@ -768,6 +803,145 @@ class EditTransactionViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    /**
+     * Lists what's pending for the current month, as the home screen shows it: everything
+     * overdue, and what's upcoming until the month ends.
+     */
+    private suspend fun loadPendingPlannedPayments(transaction: Transaction) {
+        // A planned payment, a paid one or a loan's transaction can't take a planned payment
+        plannedMergeAvailable = transaction.dueDate == null &&
+                transaction.recurringRuleId == null &&
+                transaction.loanId == null
+        if (!plannedMergeAvailable) return
+
+        val planned = ioThread {
+            val startDayOfMonth = startDayOfMonthAct(Unit)
+            val monthEnd = TimePeriod.currentMonth(startDayOfMonth)
+                .toRange(startDayOfMonth, timeConverter, timeProvider)
+                .toUTCCloseTimeRange()
+                .to
+            transactionRepo.findAllDueToBetween(startDate = ivyMinTime(), endDate = monthEnd)
+                .filter { !it.settled && it.id.value != transaction.id }
+                .map { with(transactionMapper) { it.toEntity().toLegacyDomain() } }
+                .sortedBy { it.dueDate }
+        }
+        val today = timeProvider.localDateNow()
+
+        pendingPlannedTransactions = planned.associateBy { it.id }
+        pendingPlannedPayments = planned.map { trn ->
+            val dueDate = trn.dueDate!!
+            PendingPlannedPayment(
+                id = TransactionId(trn.id),
+                type = trn.type,
+                title = trn.title?.takeIf { it.isNotBlank() }
+                    ?: categories.find { it.id.value == trn.categoryId }?.name?.value,
+                amount = trn.amount.toDouble(),
+                currency = accounts.find { it.id == trn.accountId }?.currency ?: baseUserCurrency,
+                dueDate = dueDate,
+                overdue = with(timeConverter) { dueDate.toLocalDate() }.isBefore(today),
+            )
+        }.toImmutableList()
+    }
+
+    private suspend fun isStillPending(plannedTransactionId: UUID): Boolean =
+        trnByIdAct(plannedTransactionId)?.let { it.dueDate != null && it.dateTime == null } == true
+
+    private fun onPlannedPaymentSelected(plannedTransactionId: TransactionId?) {
+        viewModelScope.launch {
+            selectPlannedPayment(plannedTransactionId)
+        }
+    }
+
+    /**
+     * Fills in the transaction merged with the planned payment, after undoing the merge of the
+     * one picked before. Picking none undoes it, and edit mode then saves what's on screen.
+     */
+    private suspend fun selectPlannedPayment(plannedTransactionId: TransactionId?) {
+        val previous = plannedMerge
+        if (previous?.planned?.id == plannedTransactionId?.value) return
+
+        if (previous != null) {
+            applyMergeableFields(
+                PlannedPaymentMerge.revert(
+                    current = mergeableFields(),
+                    before = previous.before,
+                    merged = previous.merged
+                )
+            )
+            plannedMerge = null
+        }
+
+        val planned = plannedTransactionId?.let { pendingPlannedTransactions[it.value] }
+        if (planned == null) {
+            if (previous != null && editMode) {
+                // Back to auto-saving, starting with what changed while the merge was picked
+                ioThread { saveTagsOnScreen(AssociationId(loadedTransaction().id)) }
+                saveIfEditMode()
+            }
+            return
+        }
+
+        val plannedTags = ioThread {
+            tagRepository.findByAssociatedId(AssociationId(planned.id)).map(Tag::id)
+        }
+        val before = mergeableFields()
+        val merged = PlannedPaymentMerge.merge(
+            incoming = before,
+            planned = MergeableFields(
+                title = planned.title,
+                description = planned.description,
+                categoryId = planned.categoryId?.let(::CategoryId),
+                tagIds = plannedTags,
+                attachmentUrl = planned.attachmentUrl,
+                location = planned.location(),
+            )
+        )
+        plannedMerge = PlannedMerge(planned = planned, before = before, merged = merged)
+        applyMergeableFields(merged)
+    }
+
+    private fun mergeableFields(): MergeableFields = MergeableFields(
+        title = title,
+        description = description,
+        categoryId = category?.id,
+        tagIds = transactionAssociatedTags,
+        attachmentUrl = attachmentUrl,
+        location = location,
+    )
+
+    private suspend fun applyMergeableFields(fields: MergeableFields) {
+        val newCategory = fields.categoryId?.let { id ->
+            categories.find { it.id == id } ?: categoryRepository.findById(id)
+        }
+        loadedTransaction = loadedTransaction().copy(
+            title = fields.title,
+            description = fields.description,
+            categoryId = newCategory?.id?.value,
+        )
+        title = fields.title
+        initialTitle = fields.title
+        description = fields.description
+        category = newCategory
+        transactionAssociatedTags = fields.tagIds.toImmutableList()
+        attachmentUrl = fields.attachmentUrl
+        location = fields.location
+        updateTitleSuggestions(fields.title)
+    }
+
+    /** Makes the transaction's saved tags match the ones on screen */
+    private suspend fun saveTagsOnScreen(associatedId: AssociationId) {
+        val saved = tagRepository.findByAssociatedId(associatedId).map(Tag::id).toSet()
+        val onScreen = transactionAssociatedTags.toSet()
+        (saved - onScreen).forEach { tagRepository.removeTagAssociation(associatedId, it) }
+        (onScreen - saved).forEach { tagRepository.associateTagToEntity(associatedId, it) }
+    }
+
+    private fun Transaction.location(): Location? {
+        val lat = locationLat
+        val lng = locationLng
+        return if (lat != null && lng != null) Location(lat, lng, locationName) else null
     }
 
     private fun delete() {
@@ -857,20 +1031,24 @@ class EditTransactionViewModel @Inject constructor(
         }
     }
 
-    private fun save(closeScreen: Boolean = true, markReviewed: Boolean = false) {
+    private fun save(closeScreen: Boolean = true, manualSave: Boolean = false) {
         if (!validTransaction()) {
             return
         }
 
         viewModelScope.launch {
-            saveInternal(closeScreen = closeScreen, markReviewed = markReviewed)
+            saveInternal(closeScreen = closeScreen, manualSave = manualSave)
         }
     }
 
-    private suspend fun saveInternal(closeScreen: Boolean, markReviewed: Boolean) {
+    private suspend fun saveInternal(closeScreen: Boolean, manualSave: Boolean) {
         try {
             ioThread {
                 val amount = amount.toBigDecimal()
+                // Only Save merges the picked planned payment. If it was paid or deleted
+                // meanwhile, the merged fields are still saved, but it isn't recorded as paid.
+                val merge = plannedMerge?.takeIf { manualSave }
+                val mergedPlanned = merge?.planned?.takeIf { isStillPending(it.id) }
 
                 loadedTransaction = loadedTransaction().copy(
                     accountId = account?.id ?: error("no accountId"),
@@ -882,7 +1060,11 @@ class EditTransactionViewModel @Inject constructor(
                     amount = amount,
                     type = transactionType,
                     dueDate = dueDate,
-                    paidFor = paidHistory,
+                    // The merged planned payment's history moves to this transaction, so its
+                    // rule counts it as paid and doesn't plan it again
+                    paidFor = mergedPlanned?.dueDate ?: paidHistory,
+                    recurringRuleId = mergedPlanned?.recurringRuleId
+                        ?: loadedTransaction().recurringRuleId,
                     dateTime = when {
                         loadedTransaction().dateTime == null &&
                                 dueDate == null -> {
@@ -917,16 +1099,20 @@ class EditTransactionViewModel @Inject constructor(
 
                 loadedTransaction().toDomain(transactionMapper)?.let { transaction ->
                     transactionRepo.save(transaction)
-                    if (markReviewed) {
+                    if (manualSave) {
                         smsReviewQueue.markReviewed(transaction.id.value)
                     }
 
-                    if (!editMode) {
-                        // A new transaction's tags are only kept in memory until it's saved
-                        val associatedId = AssociationId(transaction.id.value)
-                        transactionAssociatedTags.forEach { tagId ->
-                            tagRepository.associateTagToEntity(associatedId, tagId)
-                        }
+                    if (!editMode || merge != null) {
+                        saveTagsOnScreen(AssociationId(transaction.id.value))
+                    }
+
+                    if (mergedPlanned != null) {
+                        // Only now does it leave Upcoming or Overdue
+                        plannedPaymentsLogic.removeMergedPlannedPayment(mergedPlanned.id)
+                    }
+                    if (merge != null) {
+                        plannedMerge = null
                     }
                 }
 
@@ -1022,6 +1208,10 @@ class EditTransactionViewModel @Inject constructor(
         category = null
         hasChanges = false
         receivedAmount = null
+        plannedMergeAvailable = false
+        pendingPlannedPayments = persistentListOf()
+        pendingPlannedTransactions = emptyMap()
+        plannedMerge = null
     }
 
     private fun loadedTransaction() = loadedTransaction ?: error("Loaded transaction is null")
@@ -1138,9 +1328,16 @@ class EditTransactionViewModel @Inject constructor(
         if (editMode) {
             hasChanges = true
 
-            save(closeScreen)
+            // While a planned payment is picked, nothing is saved until Save is tapped
+            if (plannedMerge == null) {
+                save(closeScreen)
+            }
         }
     }
+
+    // A new transaction isn't in the database yet, and a picked planned payment's tags
+    // replace the transaction's only when Save is tapped
+    private fun tagsKeptInMemory(): Boolean = !editMode || plannedMerge != null
 
     private suspend fun getAllTags(): ImmutableList<Tag> =
         tagRepository.findAll().toImmutableList()
@@ -1159,10 +1356,10 @@ class EditTransactionViewModel @Inject constructor(
     }
 
     private fun associateTagToTransaction(selectedTag: Tag) {
-        if (!editMode) {
-            // A new transaction isn't in the database yet, so keep the selection in memory
-            // and write it in saveInternal(). Reloading the tags from the database here
-            // would drop the ones passed in through the screen, like an account's auto tag.
+        if (tagsKeptInMemory()) {
+            // Keep the selection in memory and write it in saveInternal(). Reloading the tags
+            // from the database here would drop the ones passed in through the screen, like
+            // an account's auto tag.
             if (selectedTag.id !in transactionAssociatedTags) {
                 transactionAssociatedTags =
                     (transactionAssociatedTags + selectedTag.id).toImmutableList()
@@ -1188,7 +1385,7 @@ class EditTransactionViewModel @Inject constructor(
     }
 
     private fun removeTagAssociation(selectedTag: Tag) {
-        if (!editMode) {
+        if (tagsKeptInMemory()) {
             transactionAssociatedTags = (transactionAssociatedTags - selectedTag.id).toImmutableList()
             return
         }
@@ -1319,14 +1516,19 @@ class EditTransactionViewModel @Inject constructor(
     }
 
     private fun onRemoveAttachment() {
-        attachmentUrl?.let { url ->
-            val file = File(url)
-            if (file.exists()) {
-                file.delete()
-            }
-        }
+        attachmentUrl?.let(::deleteAttachmentFile)
         attachmentUrl = null
         saveIfEditMode()
+    }
+
+    private fun deleteAttachmentFile(url: String) {
+        // Until Save is tapped, a picked planned payment's attachment is still its own
+        if (url == plannedMerge?.planned?.attachmentUrl) return
+
+        val file = File(url)
+        if (file.exists()) {
+            file.delete()
+        }
     }
 
     private suspend fun saveAttachment(uri: Uri, extension: String) {
@@ -1338,12 +1540,7 @@ class EditTransactionViewModel @Inject constructor(
             }
 
             // Remove previous attachment file if exists
-            attachmentUrl?.let { url ->
-                val oldFile = File(url)
-                if (oldFile.exists()) {
-                    oldFile.delete()
-                }
-            }
+            attachmentUrl?.let(::deleteAttachmentFile)
 
             val fileName = "attach_${UUID.randomUUID()}.$extension"
             val file = File(attachmentsDir, fileName)
@@ -1362,3 +1559,10 @@ class EditTransactionViewModel @Inject constructor(
         }
     }
 }
+
+/** A pending planned payment picked to merge, and the fields before and after merging it */
+private data class PlannedMerge(
+    val planned: Transaction,
+    val before: MergeableFields,
+    val merged: MergeableFields,
+)

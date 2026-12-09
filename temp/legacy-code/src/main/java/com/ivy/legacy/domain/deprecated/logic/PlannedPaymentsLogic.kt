@@ -10,6 +10,8 @@ import com.ivy.data.db.dao.read.TransactionDao
 import com.ivy.data.db.dao.write.WritePlannedPaymentRuleDao
 import com.ivy.data.model.IntervalType
 import com.ivy.data.model.TransactionId
+import com.ivy.data.model.primitive.AssociationId
+import com.ivy.data.repository.TagRepository
 import com.ivy.data.repository.TransactionRepository
 import com.ivy.data.repository.mapper.TransactionMapper
 import com.ivy.data.temp.migration.settleNow
@@ -21,6 +23,7 @@ import com.ivy.legacy.notification.OverduePaymentReminderLogic
 import com.ivy.legacy.utils.ioThread
 import com.ivy.wallet.domain.deprecated.logic.currency.ExchangeRatesLogic
 import com.ivy.wallet.domain.deprecated.logic.currency.sumByDoublePlannedInBaseCurrency
+import java.util.UUID
 import javax.inject.Inject
 
 @Deprecated("Migrate to FP Style")
@@ -35,6 +38,7 @@ class PlannedPaymentsLogic @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val timeProvider: TimeProvider,
     private val overduePaymentReminderLogic: OverduePaymentReminderLogic,
+    private val tagRepository: TagRepository,
 ) {
     companion object {
         private const val AVG_DAYS_IN_MONTH = 30.436875
@@ -200,6 +204,37 @@ class PlannedPaymentsLogic @Inject constructor(
         }
 
         onUpdateUI(paidTransaction)
+    }
+
+    /**
+     * Takes a pending planned payment off the overdue and upcoming lists after it was merged
+     * into another transaction, which records it as paid from now on. Like paying it, this
+     * deletes its rule if the rule is one-time, but the planned transaction itself is deleted
+     * instead of becoming the paid one.
+     *
+     * Returns false, and changes nothing, if it isn't pending anymore.
+     */
+    suspend fun removeMergedPlannedPayment(plannedTransactionId: UUID): Boolean = ioThread {
+        val planned = transactionDao.findById(plannedTransactionId)
+            ?.takeIf { !it.isDeleted && it.dueDate != null && it.dateTime == null }
+            ?: return@ioThread false
+
+        val plannedPaymentRule = planned.recurringRuleId?.let {
+            plannedPaymentRuleDao.findById(it)
+        }
+
+        transactionRepository.deleteById(TransactionId(planned.id))
+        val associationId = AssociationId(planned.id)
+        tagRepository.findByAssociatedId(associationId).forEach { tag ->
+            tagRepository.removeTagAssociation(associationId, tag.id)
+        }
+
+        if (plannedPaymentRule != null && plannedPaymentRule.oneTime) {
+            plannedPaymentRuleWriter.deleteById(plannedPaymentRule.id)
+        }
+
+        overduePaymentReminderLogic.refresh()
+        true
     }
 
     suspend fun payOrGet(

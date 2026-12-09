@@ -514,6 +514,12 @@
     <string name="location_attached">Location attached</string>
     <string name="remove_location">Remove location</string>
     <string name="msg_turn_on_location">Please turn on your location services</string>
+    <string name="merge_with_planned_payment">Merge with a planned payment</string>
+    <string name="no_pending_planned_payments">No pending planned payments this month</string>
+    <string name="dont_merge">Don\'t merge</string>
+    <string name="planned_payment">Planned payment</string>
+    <string name="planned_payment_merge_hint_edit">Tap Save to merge. Until then, nothing here is saved and the planned payment stays in Upcoming or Overdue.</string>
+    <string name="planned_payment_merge_hint_new">Adding the transaction merges it. Until then, the planned payment stays in Upcoming or Overdue.</string>
     <string name="disk_usage">Disk usage</string>
     <string name="disk_usage_description">%1$s used by images and audio notes</string>
     <string name="disk_usage_modal_description">Images and audio notes attached to your transactions are stored on this device. Purge them to free up space.</string>
