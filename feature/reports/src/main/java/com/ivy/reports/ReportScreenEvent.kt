@@ -2,6 +2,8 @@ package com.ivy.reports
 
 import android.content.Context
 import com.ivy.data.model.Transaction
+import com.ivy.domain.reports.SavedReportId
+import com.ivy.navigation.ReportScreen
 
 sealed class ReportScreenEvent {
     data class OnFilter(val filter: ReportFilter?) : ReportScreenEvent()
@@ -15,6 +17,17 @@ sealed class ReportScreenEvent {
     data class OnTagSearch(val data: String) : ReportScreenEvent()
     data class OnTreatTransfersAsIncomeExpense(val transfersAsIncomeExpense: Boolean) :
         ReportScreenEvent()
+    data class OnScreenOpened(val screen: ReportScreen) : ReportScreenEvent()
+
+    @Suppress("DataClassTypedIDs") // savedReportId is typed; the rule flags any "...Id" name
+    data class OpenSavedReport(val savedReportId: SavedReportId) : ReportScreenEvent()
+    data class SaveReport(
+        val name: String,
+        val rollingMonth: Boolean,
+        val asNew: Boolean,
+    ) : ReportScreenEvent()
+
+    data object DeleteActiveSavedReport : ReportScreenEvent()
 
     @Deprecated("Uses legacy Transaction")
     data class SkipTransactionsLegacy(val transactions: List<com.ivy.base.legacy.Transaction>) :

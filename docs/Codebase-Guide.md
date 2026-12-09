@@ -67,6 +67,7 @@ Paths are shortened: `legacy/` means `temp/legacy-code/src/main/java/com/ivy/leg
 | [Planned payments in budgets](User-Guide.md#planned-payments-in-budgets) | `BudgetViewModel`, `legacy/legacy/ui/theme/components/BudgetBattery.kt` (`budgetBatteryAmounts`) | `BudgetBatteryAmountsTest` |
 | [Tags left out of income and expense](User-Guide.md#tags-left-out-of-income-and-expense) | [`ExcludedStatsTagsUseCase`](../shared/domain/src/main/java/com/ivy/domain/usecase/wallet/ExcludedStatsTagsUseCase.kt) (DataStore), `CalcIncomeExpenseAct`, `HistoryWithDateDivsAct`, `TrnDateDividers`, `FeaturesScreen` | `CalcIncomeExpenseActTest`, `TrnDateDividersTest` |
 | [Reports filter](User-Guide.md#reports-filter) | `feature/reports/.../FilterOverlay.kt` | |
+| [Saved reports](User-Guide.md#saved-reports) | [`SavedReportsRepository`](../shared/domain/src/main/java/com/ivy/domain/reports/SavedReportsRepository.kt) (DataStore, JSON), [`SavedReportMapper.kt`](../feature/reports/src/main/java/com/ivy/reports/SavedReportMapper.kt) (pure), `ReportViewModel`, `SaveReportModal`, `ReportScreen(savedReportId)`, `SavedReports` in `HomeMoreMenu` | `SavedReportMapperTest` |
 | [Name and logo](User-Guide.md#ivy-wallet-name-and-logo) | `app/build.gradle.kts` (`applicationId`, `app_name`), launcher icons in `app/src/*/res`, logos in `shared/ui/core` | |
 
 ## The SMS pipeline

@@ -3,6 +3,7 @@ package com.ivy.reports
 import com.ivy.base.legacy.TransactionHistoryItem
 import com.ivy.data.model.Category
 import com.ivy.data.model.Tag
+import com.ivy.domain.reports.SavedReport
 import com.ivy.legacy.datamodel.Account
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -33,5 +34,9 @@ data class ReportScreenState(
     val showTransfersAsIncExpCheckbox: Boolean = false,
     val treatTransfersAsIncExp: Boolean = false,
     val allTags: ImmutableList<Tag> = persistentListOf(),
-    val showAccountColorsInTransactions: Boolean = false
+    val showAccountColorsInTransactions: Boolean = false,
+    val allAccounts: ImmutableList<Account> = persistentListOf(),
+    val savedReports: ImmutableList<SavedReport> = persistentListOf(),
+    val activeSavedReport: SavedReport? = null,
+    val activeSavedReportModified: Boolean = false,
 )
