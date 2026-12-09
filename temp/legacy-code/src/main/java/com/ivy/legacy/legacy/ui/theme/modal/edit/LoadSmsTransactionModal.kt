@@ -3,6 +3,7 @@
 
 package com.ivy.wallet.ui.theme.modal.edit
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -40,6 +41,7 @@ import java.util.UUID
  */
 // IvyModal places itself in the screen's box and takes no modifier
 @Suppress("ModifierMissing")
+@SuppressLint("ComposeModifierMissing")
 @Deprecated("Old design system. Use `:ivy-design` and Material3")
 @Composable
 fun BoxScope.LoadSmsTransactionModal(
