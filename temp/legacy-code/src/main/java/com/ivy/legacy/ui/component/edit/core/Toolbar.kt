@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.sharp.CopyAll
+import androidx.compose.material.icons.sharp.Sms
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.OutlinedIconButton
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -41,6 +43,8 @@ fun Toolbar(
     showDuplicateButton: Boolean,
     onDuplicate: () -> Unit,
     showChangeTypeButton: Boolean = true,
+    /** Shown for a new transaction. Null hides the button. */
+    onLoadFromSms: (() -> Unit)? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically
@@ -70,27 +74,25 @@ fun Toolbar(
             Spacer(Modifier.width(12.dp))
         }
 
+        if (initialTransactionId == null && onLoadFromSms != null) {
+            ToolbarIconButton(
+                icon = Icons.Sharp.Sms,
+                contentDescription = "Load from SMS",
+                testTag = "load_from_sms_button",
+                onClick = onLoadFromSms
+            )
+
+            Spacer(Modifier.width(24.dp))
+        }
+
         if (initialTransactionId != null) {
             if (showDuplicateButton) {
-                OutlinedIconButton(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(Color.Transparent, CircleShape)
-                        .testTag("duplicate_button"),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.outlinedIconButtonColors()
-                        .copy(contentColor = UI.colors.medium),
-                    border = IconButtonDefaults.outlinedIconButtonBorder(enabled = true)
-                        .copy(width = 2.dp, brush = UI.colors.medium.asBrush()),
+                ToolbarIconButton(
+                    icon = Icons.Sharp.CopyAll,
+                    contentDescription = "duplicate_button",
+                    testTag = "duplicate_button",
                     onClick = onDuplicate
-                ) {
-                    Icon(
-                        modifier = Modifier.padding(6.dp),
-                        imageVector = Icons.Sharp.CopyAll,
-                        contentDescription = "duplicate_button",
-                        tint = UI.colors.pureInverse
-                    )
-                }
+                )
 
                 Spacer(Modifier.width(12.dp))
             }
@@ -103,5 +105,33 @@ fun Toolbar(
 
             Spacer(Modifier.width(24.dp))
         }
+    }
+}
+
+@Composable
+private fun ToolbarIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    OutlinedIconButton(
+        modifier = Modifier
+            .size(48.dp)
+            .background(Color.Transparent, CircleShape)
+            .testTag(testTag),
+        shape = CircleShape,
+        colors = IconButtonDefaults.outlinedIconButtonColors()
+            .copy(contentColor = UI.colors.medium),
+        border = IconButtonDefaults.outlinedIconButtonBorder(enabled = true)
+            .copy(width = 2.dp, brush = UI.colors.medium.asBrush()),
+        onClick = onClick
+    ) {
+        Icon(
+            modifier = Modifier.padding(6.dp),
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = UI.colors.pureInverse
+        )
     }
 }

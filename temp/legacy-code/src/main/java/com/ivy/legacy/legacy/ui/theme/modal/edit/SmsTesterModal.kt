@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -66,6 +67,8 @@ import com.ivy.wallet.ui.theme.components.IvyOutlinedTextField
 import com.ivy.wallet.ui.theme.modal.IvyModal
 import com.ivy.wallet.ui.theme.modal.ModalPositiveButton
 import com.ivy.wallet.ui.theme.modal.ModalTitle
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
@@ -93,6 +96,53 @@ internal data class InboxSms(
     /** The SMS provider stores -1 when it doesn't know which SIM the SMS came in on. */
     val knownSubscriptionId: Int? get() = subscriptionId?.takeIf { it >= 0 }
 }
+
+/**
+ * The SMS an account takes: from senders matching [senderFilter] (any sender when blank), on the
+ * SIM [subscriptionId] (any SIM when null). [SmsPicker] can narrow its list to them.
+ */
+@Immutable
+internal data class SmsSenderRule(
+    val senderFilter: String,
+    // Android's SIM subscription ID, not one of the app's entities
+    @Suppress("DataClassTypedIDs")
+    val subscriptionId: Int?,
+    /** Shown on the SMS this rule takes, e.g. the account's name. Null shows SENDER MATCH. */
+    val label: String?,
+)
+
+private fun SmsSenderRule.narrowsList(): Boolean = senderFilter.isNotBlank() || subscriptionId != null
+
+private fun SmsSenderRule.senderMatches(sms: InboxSms): Boolean =
+    senderFilter.isNotBlank() && SmsParser.senderMatches(senderFilter, sms.address, sms.contactName)
+
+// SMS without SIM info stay, since they may have come in on the account's SIM.
+private fun SmsSenderRule.simMatches(sms: InboxSms): Boolean =
+    subscriptionId == null || sms.knownSubscriptionId == null || sms.knownSubscriptionId == subscriptionId
+
+private fun SmsSenderRule.accepts(sms: InboxSms): Boolean =
+    (senderFilter.isBlank() || senderMatches(sms)) && simMatches(sms)
+
+private fun SmsSenderRule.badge(sms: InboxSms): String? = when {
+    !senderMatches(sms) -> null
+    label == null -> "SENDER MATCH"
+    simMatches(sms) -> label.uppercase()
+    else -> null
+}
+
+/** e.g. `from senders matching "Bank" on Carrier (2)`, or "" when [rules] don't narrow the list. */
+private fun matchingText(rules: List<SmsSenderRule>, simLabel: (subscriptionId: Int) -> String): String {
+    val rule = rules.singleOrNull() ?: return if (rules.isEmpty()) "" else "from your accounts' SMS senders"
+    return listOfNotNull(
+        rule.senderFilter.takeIf { it.isNotBlank() }?.let { "from senders matching \"$it\"" },
+        rule.subscriptionId?.let { "on ${simLabel(it)}" },
+    ).joinToString(" ")
+}
+
+private fun InboxSms.matchesQuery(query: String): Boolean = query.isEmpty() ||
+    address.contains(query, ignoreCase = true) ||
+    contactName?.contains(query, ignoreCase = true) == true ||
+    body.contains(query, ignoreCase = true)
 
 /**
  * Lets the user pick any SMS from the inbox and shows, step by step, how the
@@ -207,8 +257,7 @@ fun BoxScope.SmsTesterModal(
                 loadError = loadError,
                 query = query,
                 onQueryChange = { query = it },
-                senderFilter = senderFilter,
-                subscriptionId = subscriptionId,
+                senderRules = persistentListOf(SmsSenderRule(senderFilter, subscriptionId, label = null)),
                 onlyMatching = onlyMatching,
                 onOnlyMatchingChange = { onlyMatching = it },
                 listState = listState,
@@ -289,9 +338,8 @@ internal fun ColumnScope.SmsPicker(
     loadError: String?,
     query: TextFieldValue,
     onQueryChange: (TextFieldValue) -> Unit,
-    senderFilter: String,
-    /** The account's SIM. Null when the account accepts SMS on any SIM. */
-    subscriptionId: Int?,
+    /** What "Only SMS …" narrows the list to: one account's sender and SIM, or several accounts'. */
+    senderRules: ImmutableList<SmsSenderRule>,
     onlyMatching: Boolean,
     onOnlyMatchingChange: (Boolean) -> Unit,
     listState: LazyListState,
@@ -308,11 +356,10 @@ internal fun ColumnScope.SmsPicker(
 
     val context = LocalContext.current
     val simLabels = remember(inbox) { loadSimLabels(context) }
-    // e.g. `from senders matching "Bank" on Carrier (2)`
-    val matchingText = listOfNotNull(
-        senderFilter.takeIf { it.isNotBlank() }?.let { "from senders matching \"$it\"" },
-        subscriptionId?.let { "on ${simLabels[it] ?: formatSim(context, info = null, subId = it, phone = null)}" },
-    ).joinToString(" ")
+    val rules = remember(senderRules) { senderRules.filter { it.narrowsList() } }
+    val matchingText = matchingText(rules) {
+        simLabels[it] ?: formatSim(context, info = null, subId = it, phone = null)
+    }
 
     if (matchingText.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
@@ -327,18 +374,10 @@ internal fun ColumnScope.SmsPicker(
     Spacer(Modifier.height(8.dp))
 
     val q = query.text.trim()
-    val filtered = remember(inbox, q, onlyMatching, senderFilter, subscriptionId) {
+    val filtered = remember(inbox, q, onlyMatching, rules) {
         inbox.orEmpty().filter { sms ->
-            val senderOk = !onlyMatching || senderFilter.isBlank() ||
-                SmsParser.senderMatches(senderFilter, sms.address, sms.contactName)
-            // SMS without SIM info stay, since they may have come in on the account's SIM.
-            val simOk = !onlyMatching || subscriptionId == null || sms.knownSubscriptionId == null ||
-                sms.knownSubscriptionId == subscriptionId
-            val queryOk = q.isEmpty() ||
-                sms.address.contains(q, ignoreCase = true) ||
-                sms.contactName?.contains(q, ignoreCase = true) == true ||
-                sms.body.contains(q, ignoreCase = true)
-            senderOk && simOk && queryOk
+            val accountOk = !onlyMatching || rules.isEmpty() || rules.any { it.accepts(sms) }
+            accountOk && sms.matchesQuery(q)
         }
     }
 
@@ -346,10 +385,9 @@ internal fun ColumnScope.SmsPicker(
         loadError != null -> loadError
         inbox == null -> "Loading messages…"
         inbox.isEmpty() -> "Your SMS inbox is empty."
-        filtered.isEmpty() && onlyMatching && matchingText.isNotEmpty() ->
-            "No SMS $matchingText. Untick the box to see every SMS."
-        filtered.isEmpty() -> "No SMS matches your search."
-        else -> null
+        filtered.isNotEmpty() -> null
+        onlyMatching && matchingText.isNotEmpty() -> "No SMS $matchingText. Untick the box to see every SMS."
+        else -> "No SMS matches your search."
     }
     if (emptyText != null) {
         Text(
@@ -371,8 +409,7 @@ internal fun ColumnScope.SmsPicker(
                 simLabel = sms.knownSubscriptionId?.let {
                     simLabels[it] ?: formatSim(context, info = null, subId = it, phone = null)
                 },
-                senderMatches = senderFilter.isNotBlank() &&
-                    SmsParser.senderMatches(senderFilter, sms.address, sms.contactName),
+                badge = rules.firstNotNullOfOrNull { it.badge(sms) },
                 onClick = { onSelect(sms) }
             )
         }
@@ -386,7 +423,8 @@ internal fun ColumnScope.SmsPicker(
 private fun SmsRow(
     sms: InboxSms,
     simLabel: String?,
-    senderMatches: Boolean,
+    /** e.g. SENDER MATCH, or the account the SMS belongs to. */
+    badge: String?,
     onClick: () -> Unit,
 ) {
     Column(
@@ -403,11 +441,14 @@ private fun SmsRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (senderMatches) {
+            if (badge != null) {
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "SENDER MATCH",
-                    style = UI.typo.c.style(color = UI.colors.green, fontWeight = FontWeight.ExtraBold)
+                    modifier = Modifier.widthIn(max = 140.dp),
+                    text = badge,
+                    style = UI.typo.c.style(color = UI.colors.green, fontWeight = FontWeight.ExtraBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
