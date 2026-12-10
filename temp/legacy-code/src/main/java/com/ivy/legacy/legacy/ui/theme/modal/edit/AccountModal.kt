@@ -1,8 +1,5 @@
 package com.ivy.wallet.ui.theme.modal.edit
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
@@ -129,40 +126,15 @@ fun BoxWithConstraintsScope.AccountModal(
     val nav = navigation()
     val forceNonZeroBalance = modal?.forceNonZeroBalance ?: false
 
-    var showAfterSmsAccess by remember { mutableStateOf<() -> Unit>({}) }
-    val smsAccessLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-        onResult = {
-            if (context.hasPermission(Manifest.permission.READ_SMS)) {
-                showAfterSmsAccess()
-            } else {
-                android.widget.Toast.makeText(
-                    context,
-                    "Allow SMS access to pick a message",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-    )
-    // Only READ_SMS is required; the other permissions add detail to the SMS list.
-    val withSmsAccess: (permissions: List<String>, show: () -> Unit) -> Unit = { permissions, show ->
-        val missing = permissions.filterNot { context.hasPermission(it) }
-        if (missing.isEmpty()) {
-            show()
-        } else {
-            showAfterSmsAccess = show
-            smsAccessLauncher.launch(missing.toTypedArray())
-        }
-    }
+    val withSmsAccess = rememberSmsAccess()
     val openSmsTester = {
-        // Contacts lets the tester match a sender saved as a contact name.
-        withSmsAccess(listOf(Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS)) {
+        withSmsAccess(SMS_PICKER_PERMISSIONS) {
             smsTesterVisible = true
         }
     }
     val openSmsSamplePicker = {
-        // Contacts and Phone let the list show contact and SIM names, and fill in the SIM's number.
-        withSmsAccess(listOf(Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS) + simPermissions) {
+        // Phone lets the list show SIM names and fill in the SIM's number.
+        withSmsAccess(SMS_PICKER_PERMISSIONS + simPermissions) {
             smsSamplePickerVisible = true
         }
     }

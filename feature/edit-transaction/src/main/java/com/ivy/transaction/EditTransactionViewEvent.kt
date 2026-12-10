@@ -6,8 +6,10 @@ import com.ivy.data.model.Category
 import com.ivy.data.model.Location
 import com.ivy.data.model.Tag
 import com.ivy.data.model.TagId
+import com.ivy.data.model.TransactionId
 import com.ivy.legacy.data.EditTransactionDisplayLoan
 import com.ivy.legacy.datamodel.Account
+import com.ivy.legacy.sms.ParsedSmsTransaction
 import com.ivy.wallet.domain.data.CustomExchangeRateState
 import com.ivy.wallet.domain.deprecated.logic.model.CreateAccountData
 import com.ivy.wallet.domain.deprecated.logic.model.CreateCategoryData
@@ -18,6 +20,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 
 @Immutable
+@Suppress("DataClassTypedIDs") // Detekt can't tell that TransactionId is typed
 data class EditTransactionViewState(
     val transactionType: TransactionType,
     val initialTitle: String?,
@@ -39,7 +42,11 @@ data class EditTransactionViewState(
     val tags: ImmutableList<Tag>,
     val transactionAssociatedTags: ImmutableList<TagId>,
     val attachmentUrl: String?,
-    val location: Location? = null
+    val location: Location? = null,
+    // Pending planned payments of the transaction's type that it can be merged with
+    val showPlannedPaymentMerge: Boolean,
+    val pendingPlannedPayments: ImmutableList<PendingPlannedPayment>,
+    val selectedPlannedPaymentId: TransactionId?,
 )
 
 sealed interface EditTransactionViewEvent {
@@ -76,6 +83,16 @@ sealed interface EditTransactionViewEvent {
     data object OnRemoveLocation : EditTransactionViewEvent
     data object OnCaptureLocation : EditTransactionViewEvent
     data class OnViewLocation(val location: Location) : EditTransactionViewEvent
+
+    /** Picks a pending planned payment to merge on save, or none if [plannedTransactionId] is null */
+    @Suppress("DataClassTypedIDs")
+    data class OnPlannedPaymentSelected(val plannedTransactionId: TransactionId?) : EditTransactionViewEvent
+
+    /** Fills a new transaction with what [account]'s SMS settings read from an SMS. */
+    data class OnLoadFromSms(
+        val account: Account,
+        val transaction: ParsedSmsTransaction,
+    ) : EditTransactionViewEvent
 
     sealed interface TagEvent : EditTransactionViewEvent {
         data class SaveTag(val name: String) : TagEvent

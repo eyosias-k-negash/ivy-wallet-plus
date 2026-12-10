@@ -22,6 +22,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -42,6 +44,7 @@ class SearchViewModel @Inject constructor(
     private val accounts = mutableStateOf<ImmutableList<Account>>(persistentListOf())
     private val categories = mutableStateOf<ImmutableList<Category>>(persistentListOf())
     private val searchQuery = mutableStateOf("")
+    private var searchJob: Job? = null
 
     @Composable
     fun getShouldShowAccountSpecificColorInTransactions(): Boolean {
@@ -66,17 +69,25 @@ class SearchViewModel @Inject constructor(
 
     override fun onEvent(event: SearchEvent) {
         when (event) {
-            is SearchEvent.Search -> search(event.query)
+            is SearchEvent.Search -> search(event.query, waitForTypingPause = true)
         }
     }
 
-    private fun search(query: String) {
+    private fun search(query: String, waitForTypingPause: Boolean = false) {
         searchQuery.value = query
         val normalizedQuery = query.lowercase().trim()
 
-        viewModelScope.launch {
+        // A search with many results takes longer, so the search for an earlier, shorter query
+        // could finish after this one and replace its results. Only the latest search may finish.
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            // Every search loads all transactions, so don't start one for each keystroke
+            if (waitForTypingPause) delay(TYPING_PAUSE_MILLIS)
+
             val queryResult = ioThread {
                 val filteredTransactions = allTrnsAct(Unit)
+                    // Leave out planned payments that haven't been paid yet, upcoming or overdue
+                    .filter { transaction -> transaction.settled }
                     .filter { transaction ->
                         transaction.title.matchesQuery(normalizedQuery) ||
                                 transaction.description.matchesQuery(normalizedQuery)
@@ -99,5 +110,9 @@ class SearchViewModel @Inject constructor(
 
     private fun NotBlankTrimmedString?.matchesQuery(query: String): Boolean {
         return this?.value?.lowercase()?.contains(query) == true
+    }
+
+    companion object {
+        private const val TYPING_PAUSE_MILLIS = 200L
     }
 }

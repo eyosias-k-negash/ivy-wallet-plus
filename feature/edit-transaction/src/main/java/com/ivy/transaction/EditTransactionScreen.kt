@@ -45,6 +45,7 @@ import com.ivy.data.model.Category
 import com.ivy.data.model.Location
 import com.ivy.data.model.Tag
 import com.ivy.data.model.TagId
+import com.ivy.data.model.TransactionId
 import com.ivy.design.api.LocalTimeConverter
 import com.ivy.design.l0_system.Orange
 import com.ivy.design.l0_system.UI
@@ -54,6 +55,7 @@ import com.ivy.legacy.IvyWalletPreview
 import com.ivy.legacy.data.EditTransactionDisplayLoan
 import com.ivy.legacy.datamodel.Account
 import com.ivy.legacy.ivyWalletCtx
+import com.ivy.legacy.sms.ParsedSmsTransaction
 import com.ivy.legacy.ui.component.edit.TransactionDateTime
 import com.ivy.legacy.ui.component.edit.core.Description
 import com.ivy.legacy.ui.component.tags.AddTagButton
@@ -89,6 +91,9 @@ import com.ivy.wallet.ui.theme.modal.edit.CategoryModal
 import com.ivy.wallet.ui.theme.modal.edit.CategoryModalData
 import com.ivy.wallet.ui.theme.modal.edit.ChooseCategoryModal
 import com.ivy.wallet.ui.theme.modal.edit.DescriptionModal
+import com.ivy.wallet.ui.theme.modal.edit.LoadSmsTransactionModal
+import com.ivy.wallet.ui.theme.modal.edit.SMS_PICKER_PERMISSIONS
+import com.ivy.wallet.ui.theme.modal.edit.rememberSmsAccess
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
@@ -286,9 +291,18 @@ fun BoxWithConstraintsScope.EditTransactionScreen(screen: EditTransactionScreen)
         onRemoveLocation = {
             viewModel.onEvent(EditTransactionViewEvent.OnRemoveLocation)
         },
+        onLoadFromSms = { account, transaction ->
+            viewModel.onEvent(EditTransactionViewEvent.OnLoadFromSms(account, transaction))
+        },
         attachmentUrl = uiState.attachmentUrl,
         location = uiState.location,
-        cameraTempUri = viewModel.cameraTempUri
+        cameraTempUri = viewModel.cameraTempUri,
+        showPlannedPaymentMerge = uiState.showPlannedPaymentMerge,
+        pendingPlannedPayments = uiState.pendingPlannedPayments,
+        selectedPlannedPaymentId = uiState.selectedPlannedPaymentId,
+        onSelectPlannedPayment = {
+            viewModel.onEvent(EditTransactionViewEvent.OnPlannedPaymentSelected(it))
+        }
     )
 }
 
@@ -347,8 +361,13 @@ private fun BoxWithConstraintsScope.UI(
     onCaptureLocation: () -> Unit = {},
     onViewLocation: (Location) -> Unit = {},
     onRemoveLocation: () -> Unit = {},
+    onLoadFromSms: (Account, ParsedSmsTransaction) -> Unit = { _, _ -> },
     attachmentUrl: String? = null,
     location: Location? = null,
+    showPlannedPaymentMerge: Boolean = false,
+    pendingPlannedPayments: ImmutableList<PendingPlannedPayment> = persistentListOf(),
+    selectedPlannedPaymentId: TransactionId? = null,
+    onSelectPlannedPayment: (TransactionId?) -> Unit = {},
     loanData: EditTransactionDisplayLoan = EditTransactionDisplayLoan(),
     backgroundProcessing: Boolean = false,
     hasChanges: Boolean = false,
@@ -367,6 +386,8 @@ private fun BoxWithConstraintsScope.UI(
     var showAttachmentOptions by remember { mutableStateOf(false) }
     var showRemoveAttachmentConfirm by remember { mutableStateOf(false) }
     var showRemoveLocationConfirm by remember { mutableStateOf(false) }
+    var loadSmsModalVisible by remember { mutableStateOf(false) }
+    val withSmsAccess = rememberSmsAccess()
 
     val pickImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -402,7 +423,8 @@ private fun BoxWithConstraintsScope.UI(
             UUID.randomUUID()
         }
 
-    var titleTextFieldValue by remember(initialTitle) {
+    // Picking a planned payment to merge can change the title, even to the one it was loaded with
+    var titleTextFieldValue by remember(initialTitle, selectedPlannedPaymentId) {
         mutableStateOf(
             TextFieldValue(
                 initialTitle ?: ""
@@ -441,7 +463,10 @@ private fun BoxWithConstraintsScope.UI(
             showDuplicateButton = true,
             onDuplicate = onDuplicate,
             // A loan record's type is set by the loan
-            showChangeTypeButton = !loanData.isLoanRecord
+            showChangeTypeButton = !loanData.isLoanRecord,
+            onLoadFromSms = {
+                withSmsAccess(SMS_PICKER_PERMISSIONS) { loadSmsModalVisible = true }
+            }
         )
 
         Spacer(Modifier.height(32.dp))
@@ -562,6 +587,17 @@ private fun BoxWithConstraintsScope.UI(
                 text = location.name ?: stringResource(R.string.location_attached),
                 onClick = { onViewLocation(location) },
                 onLongClick = { showRemoveLocationConfirm = true }
+            )
+        }
+
+        if (showPlannedPaymentMerge) {
+            Spacer(Modifier.height(12.dp))
+
+            PlannedPaymentMergePane(
+                plannedPayments = pendingPlannedPayments,
+                selected = pendingPlannedPayments.find { it.id == selectedPlannedPaymentId },
+                editMode = screen.initialTransactionId != null,
+                onSelect = onSelectPlannedPayment
             )
         }
 
@@ -728,6 +764,14 @@ private fun BoxWithConstraintsScope.UI(
         dismiss = {
             accountModalData = null
         }
+    )
+
+    LoadSmsTransactionModal(
+        visible = loadSmsModalVisible,
+        accounts = accounts,
+        selectedAccountId = account?.id,
+        dismiss = { loadSmsModalVisible = false },
+        onLoad = onLoadFromSms
     )
 
     DescriptionModal(

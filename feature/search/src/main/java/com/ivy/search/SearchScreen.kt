@@ -70,8 +70,10 @@ private fun SearchUi(
             hint = stringResource(R.string.search_transactions),
             showClearIcon = searchQueryTextFieldValue.text.isNotEmpty(),
             onSetSearchQueryTextField = {
+                // Moving the cursor lands here too, and that doesn't need a new search
+                val textChanged = it.text != searchQueryTextFieldValue.text
                 searchQueryTextFieldValue = it
-                onEvent(SearchEvent.Search(it.text))
+                if (textChanged) onEvent(SearchEvent.Search(it.text))
             }
         )
 
