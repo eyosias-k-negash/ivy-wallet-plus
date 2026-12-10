@@ -133,13 +133,10 @@ internal fun BoxWithConstraintsScope.SaveReportModal(
                 rollingMonth = it
             }
 
-            Text(
+            MonthPeriodDescription(
                 modifier = Modifier.padding(start = 64.dp, end = 32.dp),
-                text = monthPeriodDescription(period = period, rollingMonth = rollingMonth),
-                style = UI.typo.c.style(
-                    color = Gray,
-                    fontWeight = FontWeight.Medium
-                )
+                period = period,
+                rollingMonth = rollingMonth
             )
         }
 
@@ -172,44 +169,57 @@ internal fun BoxWithConstraintsScope.SaveReportModal(
     }
 }
 
-/** Says which month the saved report will open on. */
+/**
+ * Says which month the saved report will open on. It shows the text itself, rather than
+ * returning it, so the Compose stability check treats it as skippable.
+ */
 @Composable
-private fun monthPeriodDescription(period: TimePeriod, rollingMonth: Boolean): String {
+private fun MonthPeriodDescription(
+    period: TimePeriod,
+    rollingMonth: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val startDayOfMonth = ivyWalletCtx().startDayOfMonth
-    if (!rollingMonth) {
-        val month = period.toDisplayLong(
-            startDateOfMonth = startDayOfMonth,
-            timeProvider = LocalTimeProvider.current,
-            timeConverter = LocalTimeConverter.current,
-            timeFormatter = LocalTimeFormatter.current,
-        ).capitalizeLocal()
-        val year = period.year
-        val monthWithYear = if (startDayOfMonth == 1 && year != null && year.toString() !in month) {
-            "$month $year"
-        } else {
-            month
-        }
-        return stringResource(R.string.saved_report_opens_fixed_month, monthWithYear)
-    }
-
+    val timeProvider = LocalTimeProvider.current
     val relative = period.toSavedPeriod(
         rollingMonth = true,
         currentMonth = TimePeriod.currentMonth(startDayOfMonth),
-        now = LocalTimeProvider.current.utcNow(),
+        now = timeProvider.utcNow(),
     ) as? SavedReportPeriod.RelativeMonth
     val offset = relative?.offset ?: 0
-    return when {
-        offset == 0 -> stringResource(R.string.saved_report_opens_current_month)
-        offset == -1 -> stringResource(R.string.saved_report_opens_previous_month)
-        offset == 1 -> stringResource(R.string.saved_report_opens_next_month)
-        offset < 0 -> pluralStringResource(
-            R.plurals.saved_report_opens_months_before,
-            offset.absoluteValue,
-            offset.absoluteValue
-        )
-
-        else -> pluralStringResource(R.plurals.saved_report_opens_months_after, offset, offset)
+    val month = period.toDisplayLong(
+        startDateOfMonth = startDayOfMonth,
+        timeProvider = timeProvider,
+        timeConverter = LocalTimeConverter.current,
+        timeFormatter = LocalTimeFormatter.current,
+    ).capitalizeLocal()
+    val year = period.year
+    val fixedMonth = if (startDayOfMonth == 1 && year != null && year.toString() !in month) {
+        "$month $year"
+    } else {
+        month
     }
+
+    Text(
+        modifier = modifier,
+        text = when {
+            !rollingMonth -> stringResource(R.string.saved_report_opens_fixed_month, fixedMonth)
+            offset == 0 -> stringResource(R.string.saved_report_opens_current_month)
+            offset == -1 -> stringResource(R.string.saved_report_opens_previous_month)
+            offset == 1 -> stringResource(R.string.saved_report_opens_next_month)
+            offset < 0 -> pluralStringResource(
+                R.plurals.saved_report_opens_months_before,
+                offset.absoluteValue,
+                offset.absoluteValue
+            )
+
+            else -> pluralStringResource(R.plurals.saved_report_opens_months_after, offset, offset)
+        },
+        style = UI.typo.c.style(
+            color = Gray,
+            fontWeight = FontWeight.Medium
+        )
+    )
 }
 
 @Preview
