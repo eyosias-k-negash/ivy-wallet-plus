@@ -105,6 +105,17 @@ New lines, no-break spaces and other invisible characters show as orange markers
 
 **Add an SMS by hand.** When the picked SMS gives a transaction, tap **Add transaction** at the bottom of the tester, for example for an SMS that arrived before you turned on listening. It opens a new transaction for this account, filled in with the type, amount, date, title, description and `AUTO-` tag the listener would use. Nothing is saved until you tap **Add** there. It doesn't include the fee, which you add as its own expense. The account has to be saved first, because opening the transaction closes the account form.
 
+### Load a transaction from an SMS
+
+On the new transaction screen, tap the SMS button at the top right and pick an SMS from your inbox. The list starts with only the SMS from your accounts' senders, each labeled with its account. Untick the box to see every SMS.
+
+The app finds the account whose sender and SIM match the SMS, like the SMS listener does, and reads the SMS with that account's patterns and Capture menu. Listening doesn't have to be on. It then fills in the type, amount, account, date and description, and adds the account's `AUTO-` tag. A title you've typed is kept. Otherwise it's the `AUTO IN` or `AUTO OUT` title the listener would use. The category, attachment and location stay as they are, and nothing is saved until you tap **Add**.
+
+- If more than one account matches, the account already picked on the screen is tried first, then accounts with listening on.
+- An account without a sender never matches, so set the sender in its SMS settings first.
+- If no account matches, or the matching account's patterns can't read the SMS, the picker says why and stays open. **TEST WITH AN SMS** in the account shows which pattern failed.
+- A fee isn't added. A message shows it, so you can add it as its own expense.
+
 ### What happens when an SMS arrives
 
 When a matching SMS arrives, the app saves the transaction to that account right away, titled `AUTO IN` or `AUTO OUT` plus the account name and a short code made from the message. It tags it `AUTO-<account name>`, a tag created when you save an account with SMS listening on. A "Transaction created" notification then lets you open the transaction to check or edit it. With **Location** on, the transaction also gets the phone's location when the SMS arrived, if one is found within a few seconds.
@@ -124,7 +135,7 @@ With **Fee** on and a fee found, a second expense is saved in your Fees category
 
 ### Permissions
 
-**SAMPLE SMS** and the tester ask for SMS and Contacts access when you open them. **SAMPLE SMS** and the SIM list also ask for Phone access. Otherwise the app doesn't ask for these itself, so allow them in Android's settings under **Apps → Ivy Wallet+ → Permissions**:
+**SAMPLE SMS**, the tester and the new transaction screen's SMS button ask for SMS and Contacts access when you open them. **SAMPLE SMS** and the SIM list also ask for Phone access. Otherwise the app doesn't ask for these itself, so allow them in Android's settings under **Apps → Ivy Wallet+ → Permissions**:
 
 - **SMS** is required.
 - **Phone** lets the SIM list show your SIMs and their phone numbers.
@@ -170,7 +181,7 @@ When a planned payment is paid, a bank SMS often records it too, and paying the 
 2. Pick a planned payment. The list has the pending ones of the same type (expense or income): everything overdue, and what's upcoming until the end of this month, as on Home.
 3. The screen fills in the merged transaction. Check it, change anything you like, then tap **Save** (or **Add** for a new transaction).
 
-Only saving merges them. Until then, the planned payment stays in Upcoming or Overdue, and an open transaction's changes aren't saved, so leaving the screen discards them. Picking **Don't merge** or another planned payment undoes the merge, except for fields you changed since.
+Only saving merges them. Until then, the planned payment stays in Upcoming or Overdue, and an open transaction's changes aren't saved, so leaving the screen discards them. Picking **Don't merge** or another planned payment undoes the merge, except for fields you changed since. On a new transaction, you can also [load an SMS](#load-a-transaction-from-an-sms) after picking one: the SMS fills in the transaction and the planned payment is merged into it again, unless the SMS is of the other type (expense or income), which drops the pick.
 
 How each field is merged, where a source wins only if it has a value:
 

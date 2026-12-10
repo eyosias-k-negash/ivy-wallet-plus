@@ -42,6 +42,7 @@ import com.ivy.legacy.datamodel.Account
 import com.ivy.legacy.datamodel.temp.toDomain
 import com.ivy.legacy.datamodel.temp.toLegacyDomain
 import com.ivy.legacy.domain.deprecated.logic.AccountCreator
+import com.ivy.legacy.sms.ParsedSmsTransaction
 import com.ivy.legacy.sms.SmsReviewQueue
 import com.ivy.legacy.utils.computationThread
 import com.ivy.legacy.utils.ioThread
@@ -192,6 +193,10 @@ class EditTransactionViewModel @Inject constructor(
     private var accountsChanged = false
 
     private var title: String? = null
+
+    // What the SMS last loaded into this new transaction filled in
+    private var smsTitle: String? = null
+    private var smsDescription: String? = null
     private lateinit var baseUserCurrency: String
     private var tagSearchJob: Job? = null
     private val tagSearchDebounceTimeInMills: Long = 500
@@ -459,6 +464,66 @@ class EditTransactionViewModel @Inject constructor(
             is EditTransactionViewEvent.OnViewLocation -> onViewLocation(event.location)
             is EditTransactionViewEvent.OnPlannedPaymentSelected ->
                 onPlannedPaymentSelected(event.plannedTransactionId)
+            is EditTransactionViewEvent.OnLoadFromSms -> onLoadFromSms(event.account, event.transaction)
+        }
+    }
+
+    /**
+     * Fills the new transaction with what an account's SMS settings read from an SMS, as the SMS
+     * receiver would save it. The category, attachment and location stay, and so does a title
+     * the user typed: the SMS only gives a generated one.
+     */
+    private fun onLoadFromSms(smsAccount: Account, sms: ParsedSmsTransaction) {
+        if (editMode) return
+        viewModelScope.launch {
+            // Fill in the SMS as if no planned payment was picked, then merge it again, so the
+            // planned payment's title, category and tags still win over the SMS.
+            val pickedPlanned = plannedMerge?.planned
+            selectPlannedPayment(null)
+
+            // What an SMS loaded before filled in isn't the user's to keep.
+            val newTitle = title?.takeIf { it.isNotBlank() && it != smsTitle } ?: sms.title
+            val newDescription = sms.description ?: description?.takeIf { it != smsDescription }
+            smsTitle = sms.title
+            smsDescription = sms.description
+            val newDateTime = Instant.ofEpochMilli(sms.dateTimeMillis)
+            loadedTransaction = loadedTransaction().copy(
+                type = sms.type,
+                accountId = smsAccount.id,
+                toAccountId = null,
+                amount = sms.amount.toBigDecimal(),
+                title = newTitle,
+                description = newDescription,
+                dateTime = newDateTime,
+            )
+            transactionType = sms.type
+            account = smsAccount
+            toAccount = null
+            receivedAmount = null
+            amount = sms.amount
+            customExchangeRateState = CustomExchangeRateState()
+            title = newTitle
+            initialTitle = newTitle
+            description = newDescription
+            dateTime = newDateTime
+            updateCurrency(account = smsAccount)
+
+            // Same tag the SMS receiver gives the transactions it saves
+            smsAccount.autoTagId?.let(::TagId)?.takeIf { it !in transactionAssociatedTags }?.let {
+                transactionAssociatedTags = (transactionAssociatedTags + it).toImmutableList()
+            }
+
+            updateTitleSuggestions(newTitle)
+
+            sms.fee?.let { fee ->
+                val feeText = fee.toBigDecimal().toPlainString()
+                toaster.show("The SMS also has a fee of $feeText. Add it as its own expense.")
+            }
+
+            // Only planned payments of the transaction's type are listed
+            pickedPlanned?.takeIf { it.type == sms.type }?.let {
+                selectPlannedPayment(TransactionId(it.id))
+            }
         }
     }
 
@@ -1212,6 +1277,8 @@ class EditTransactionViewModel @Inject constructor(
         pendingPlannedPayments = persistentListOf()
         pendingPlannedTransactions = emptyMap()
         plannedMerge = null
+        smsTitle = null
+        smsDescription = null
     }
 
     private fun loadedTransaction() = loadedTransaction ?: error("Loaded transaction is null")

@@ -55,6 +55,7 @@ import com.ivy.legacy.IvyWalletPreview
 import com.ivy.legacy.data.EditTransactionDisplayLoan
 import com.ivy.legacy.datamodel.Account
 import com.ivy.legacy.ivyWalletCtx
+import com.ivy.legacy.sms.ParsedSmsTransaction
 import com.ivy.legacy.ui.component.edit.TransactionDateTime
 import com.ivy.legacy.ui.component.edit.core.Description
 import com.ivy.legacy.ui.component.tags.AddTagButton
@@ -90,6 +91,9 @@ import com.ivy.wallet.ui.theme.modal.edit.CategoryModal
 import com.ivy.wallet.ui.theme.modal.edit.CategoryModalData
 import com.ivy.wallet.ui.theme.modal.edit.ChooseCategoryModal
 import com.ivy.wallet.ui.theme.modal.edit.DescriptionModal
+import com.ivy.wallet.ui.theme.modal.edit.LoadSmsTransactionModal
+import com.ivy.wallet.ui.theme.modal.edit.SMS_PICKER_PERMISSIONS
+import com.ivy.wallet.ui.theme.modal.edit.rememberSmsAccess
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
@@ -287,6 +291,9 @@ fun BoxWithConstraintsScope.EditTransactionScreen(screen: EditTransactionScreen)
         onRemoveLocation = {
             viewModel.onEvent(EditTransactionViewEvent.OnRemoveLocation)
         },
+        onLoadFromSms = { account, transaction ->
+            viewModel.onEvent(EditTransactionViewEvent.OnLoadFromSms(account, transaction))
+        },
         attachmentUrl = uiState.attachmentUrl,
         location = uiState.location,
         cameraTempUri = viewModel.cameraTempUri,
@@ -354,6 +361,7 @@ private fun BoxWithConstraintsScope.UI(
     onCaptureLocation: () -> Unit = {},
     onViewLocation: (Location) -> Unit = {},
     onRemoveLocation: () -> Unit = {},
+    onLoadFromSms: (Account, ParsedSmsTransaction) -> Unit = { _, _ -> },
     attachmentUrl: String? = null,
     location: Location? = null,
     showPlannedPaymentMerge: Boolean = false,
@@ -378,6 +386,8 @@ private fun BoxWithConstraintsScope.UI(
     var showAttachmentOptions by remember { mutableStateOf(false) }
     var showRemoveAttachmentConfirm by remember { mutableStateOf(false) }
     var showRemoveLocationConfirm by remember { mutableStateOf(false) }
+    var loadSmsModalVisible by remember { mutableStateOf(false) }
+    val withSmsAccess = rememberSmsAccess()
 
     val pickImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -453,7 +463,10 @@ private fun BoxWithConstraintsScope.UI(
             showDuplicateButton = true,
             onDuplicate = onDuplicate,
             // A loan record's type is set by the loan
-            showChangeTypeButton = !loanData.isLoanRecord
+            showChangeTypeButton = !loanData.isLoanRecord,
+            onLoadFromSms = {
+                withSmsAccess(SMS_PICKER_PERMISSIONS) { loadSmsModalVisible = true }
+            }
         )
 
         Spacer(Modifier.height(32.dp))
@@ -751,6 +764,14 @@ private fun BoxWithConstraintsScope.UI(
         dismiss = {
             accountModalData = null
         }
+    )
+
+    LoadSmsTransactionModal(
+        visible = loadSmsModalVisible,
+        accounts = accounts,
+        selectedAccountId = account?.id,
+        dismiss = { loadSmsModalVisible = false },
+        onLoad = onLoadFromSms
     )
 
     DescriptionModal(

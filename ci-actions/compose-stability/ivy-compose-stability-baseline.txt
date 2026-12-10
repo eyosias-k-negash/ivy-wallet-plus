@@ -120,3 +120,4 @@ com.ivy.wallet.ui.theme.modal.edit.balanceOutcome
 com.ivy.wallet.ui.theme.modal.edit.feeOutcome
 com.ivy.wallet.ui.theme.modal.edit.monoStyle
 com.ivy.wallet.ui.theme.modal.edit.visibleText
+com.ivy.wallet.ui.theme.modal.edit.rememberSmsAccess

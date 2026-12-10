@@ -21,6 +21,7 @@ import com.ivy.design.l0_system.UI
 import com.ivy.design.l0_system.style
 import com.ivy.wallet.ui.theme.modal.IvyModal
 import com.ivy.wallet.ui.theme.modal.ModalTitle
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -88,8 +89,7 @@ fun BoxScope.SmsSamplePickerModal(
             loadError = loadError,
             query = query,
             onQueryChange = { query = it },
-            senderFilter = senderFilter,
-            subscriptionId = subscriptionId,
+            senderRules = persistentListOf(SmsSenderRule(senderFilter, subscriptionId, label = null)),
             onlyMatching = onlyMatching,
             onOnlyMatchingChange = { onlyMatching = it },
             listState = listState,

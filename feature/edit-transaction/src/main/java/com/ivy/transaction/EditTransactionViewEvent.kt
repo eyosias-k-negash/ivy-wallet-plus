@@ -9,6 +9,7 @@ import com.ivy.data.model.TagId
 import com.ivy.data.model.TransactionId
 import com.ivy.legacy.data.EditTransactionDisplayLoan
 import com.ivy.legacy.datamodel.Account
+import com.ivy.legacy.sms.ParsedSmsTransaction
 import com.ivy.wallet.domain.data.CustomExchangeRateState
 import com.ivy.wallet.domain.deprecated.logic.model.CreateAccountData
 import com.ivy.wallet.domain.deprecated.logic.model.CreateCategoryData
@@ -86,6 +87,12 @@ sealed interface EditTransactionViewEvent {
     /** Picks a pending planned payment to merge on save, or none if [plannedTransactionId] is null */
     @Suppress("DataClassTypedIDs")
     data class OnPlannedPaymentSelected(val plannedTransactionId: TransactionId?) : EditTransactionViewEvent
+
+    /** Fills a new transaction with what [account]'s SMS settings read from an SMS. */
+    data class OnLoadFromSms(
+        val account: Account,
+        val transaction: ParsedSmsTransaction,
+    ) : EditTransactionViewEvent
 
     sealed interface TagEvent : EditTransactionViewEvent {
         data class SaveTag(val name: String) : TagEvent
