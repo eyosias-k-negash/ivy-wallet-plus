@@ -64,6 +64,7 @@ Paths are shortened: `legacy/` means `temp/legacy-code/src/main/java/com/ivy/leg
 | [Account descriptions](User-Guide.md#account-descriptions) | `accounts.description` column, `AccountMapper`, `AccountModal`, `AccountsTab`, `TransactionsScreen` | `AccountMapperTest` |
 | [Balance on any day](User-Guide.md#account-balance-on-any-day) | `TransactionsViewModel` (balance mode), `legacy/ui/component/transaction/HistoryDateDivider.kt` | |
 | [Overdue planned payment alerts](User-Guide.md#overdue-planned-payment-alerts) | [`OverduePaymentReminderLogic`](../temp/legacy-code/src/main/java/com/ivy/legacy/notification/OverduePaymentReminderLogic.kt) and its worker, `PlannedPaymentsLogic` (refresh after pay or skip), `RootViewModel` (schedule on start) | |
+| [Merging a planned payment into a transaction](User-Guide.md#merging-a-planned-payment-into-a-transaction) | [`PlannedPaymentMerge.kt`](../feature/edit-transaction/src/main/java/com/ivy/transaction/PlannedPaymentMerge.kt) (pure field rules), `PlannedPaymentMergePane`, `EditTransactionViewModel` (pending list, no auto-save while one is picked, merge on Save), `PlannedPaymentsLogic.removeMergedPlannedPayment` | `PlannedPaymentMergeTest` |
 | [Planned payments in budgets](User-Guide.md#planned-payments-in-budgets) | `BudgetViewModel`, `legacy/legacy/ui/theme/components/BudgetBattery.kt` (`budgetBatteryAmounts`) | `BudgetBatteryAmountsTest` |
 | [Tags left out of income and expense](User-Guide.md#tags-left-out-of-income-and-expense) | [`ExcludedStatsTagsUseCase`](../shared/domain/src/main/java/com/ivy/domain/usecase/wallet/ExcludedStatsTagsUseCase.kt) (DataStore), `CalcIncomeExpenseAct`, `HistoryWithDateDivsAct`, `TrnDateDividers`, `FeaturesScreen` | `CalcIncomeExpenseActTest`, `TrnDateDividersTest` |
 | [Reports filter](User-Guide.md#reports-filter) | `feature/reports/.../FilterOverlay.kt` | |
@@ -84,7 +85,7 @@ The SMS feature has a few moving parts. This is what happens when a bank SMS arr
 Around it:
 
 - **The form:** the SMS settings are in [`AccountSmsSettings.kt`](../temp/legacy-code/src/main/java/com/ivy/legacy/legacy/ui/theme/modal/edit/AccountSmsSettings.kt), shown by `AccountModal`. `SmsTesterModal`, `SmsSamplePickerModal` and `LoadSmsTransactionModal` share the inbox list (`SmsPicker`, narrowed by one or more `SmsSenderRule`s) and ask for access through `rememberSmsAccess`.
-- **Load from SMS:** the SMS button on a new transaction opens [`LoadSmsTransactionModal`](../temp/legacy-code/src/main/java/com/ivy/legacy/legacy/ui/theme/modal/edit/LoadSmsTransactionModal.kt). [`SmsAccountMatcher`](../temp/legacy-code/src/main/java/com/ivy/legacy/sms/SmsAccountMatch.kt) picks the account with the receiver's sender and SIM checks, minus the receiving number, auto-listen and empty sender filters, and parses with `SmsParser`. `EditTransactionViewModel` fills the form from the result (`OnLoadFromSms`).
+- **Load from SMS:** the SMS button on a new transaction opens [`LoadSmsTransactionModal`](../temp/legacy-code/src/main/java/com/ivy/legacy/legacy/ui/theme/modal/edit/LoadSmsTransactionModal.kt). [`SmsAccountMatcher`](../temp/legacy-code/src/main/java/com/ivy/legacy/sms/SmsAccountMatch.kt) picks the account with the receiver's sender and SIM checks, minus the receiving number, auto-listen and empty sender filters, and parses with `SmsParser`. `EditTransactionViewModel` fills the form from the result (`OnLoadFromSms`). A planned payment picked to merge is undone first and merged again after, so its fields still win.
 - **The tester runs the same parser** with the form's unsaved values. If you change parsing, change `SmsParser`, not the receiver or the tester, so they can't drift apart.
 - **The review queue** is a SharedPreferences list. A transaction leaves it when **Save** is tapped on its edit screen (`EditTransactionViewModel`), when it's deleted there, or when its notification is swiped away (`SmsNotificationDismissedReceiver`). `SmsNotificationRestoreReceiver` and `RootViewModel` post the notifications again after a reboot, an update or on app start.
 - **Tapping a notification** opens the app through `RootViewModel`, which reads the intent extras (`EXTRA_EDIT_TRANSACTION_ID`, the out-of-sync extras) and navigates.
@@ -145,6 +146,7 @@ Unit tests run with `./gradlew testDebugUnitTest`, or per module, for example `.
 | `BudgetBatteryAmountsTest` | `temp:legacy-code` | Free to spend and over-budget text |
 | `CalcIncomeExpenseActTest`, `TrnDateDividersTest` | `temp:legacy-code` | Excluded tags in totals and daily sums |
 | `TransactionTypeConversionTest` | `feature:edit-transaction` | Accounts and amounts when a type changes |
+| `PlannedPaymentMergeTest` | `feature:edit-transaction` | Which source wins each field when a planned payment is merged, and undoing a merge |
 | `AttachmentStorageTest` | `shared:data:core` | Types, usage and purging |
 | `AccountMapperTest` | `shared:data:core` | Mapping account fields, including the description |
 
