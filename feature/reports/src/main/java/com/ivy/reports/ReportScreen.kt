@@ -2,9 +2,11 @@ package com.ivy.reports
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,8 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -36,6 +45,9 @@ import com.ivy.data.model.primitive.IconAsset
 import com.ivy.data.model.primitive.NotBlankTrimmedString
 import com.ivy.design.l0_system.UI
 import com.ivy.design.l0_system.style
+import com.ivy.domain.legacy.ui.theme.components.ListItem
+import com.ivy.domain.reports.SavedReport
+import com.ivy.domain.reports.SavedReportId
 import com.ivy.legacy.IvyWalletPreview
 import com.ivy.legacy.data.AppBaseData
 import com.ivy.legacy.data.LegacyDueSection
@@ -59,6 +71,7 @@ import com.ivy.wallet.ui.theme.IvyDark
 import com.ivy.wallet.ui.theme.Orange
 import com.ivy.wallet.ui.theme.Purple1Dark
 import com.ivy.wallet.ui.theme.Red3Light
+import com.ivy.wallet.ui.theme.White
 import com.ivy.wallet.ui.theme.components.BackButtonType
 import com.ivy.wallet.ui.theme.components.BalanceRow
 import com.ivy.wallet.ui.theme.components.CircleButtonFilled
@@ -68,6 +81,7 @@ import com.ivy.wallet.ui.theme.components.IvyIcon
 import com.ivy.wallet.ui.theme.components.IvyOutlinedButton
 import com.ivy.wallet.ui.theme.components.IvyToolbar
 import com.ivy.wallet.ui.theme.pureBlur
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import java.util.UUID
@@ -79,6 +93,10 @@ fun BoxWithConstraintsScope.ReportScreen(
 ) {
     val viewModel: ReportViewModel = viewModel()
     val state = viewModel.uiState()
+
+    LaunchedEffect(screen) {
+        viewModel.onEvent(ReportScreenEvent.OnScreenOpened(screen))
+    }
 
     UI(
         state = state,
@@ -97,6 +115,7 @@ private fun BoxWithConstraintsScope.UI(
     val context = LocalContext.current
 
     val listState = rememberScrollPositionListState(key = "reports")
+    var saveModalVisible by remember { mutableStateOf(false) }
 
     if (state.loading) {
         Box(
@@ -127,6 +146,14 @@ private fun BoxWithConstraintsScope.UI(
     ) {
         stickyHeader {
             Toolbar(
+                saveButton = when {
+                    state.filter?.validate() != true -> SaveButtonState.Hidden
+                    state.activeSavedReport != null && !state.activeSavedReportModified ->
+                        SaveButtonState.Saved
+
+                    else -> SaveButtonState.Unsaved
+                },
+                onSave = { saveModalVisible = true },
                 onExport = {
                     onEventHandler.invoke(ReportScreenEvent.OnExport(context = context))
                 },
@@ -150,6 +177,21 @@ private fun BoxWithConstraintsScope.UI(
                     fontWeight = FontWeight.ExtraBold
                 )
             )
+
+            if (state.savedReports.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+
+                SavedReportsRow(
+                    savedReports = state.savedReports,
+                    activeReportId = state.activeSavedReport?.id,
+                    activeReportModified = state.activeSavedReportModified,
+                    onOpen = {
+                        onEventHandler.invoke(ReportScreenEvent.OpenSavedReport(savedReportId = it.id))
+                    }
+                )
+
+                Spacer(Modifier.height(12.dp))
+            }
 
             Spacer(Modifier.height(8.dp))
 
@@ -291,7 +333,7 @@ private fun BoxWithConstraintsScope.UI(
     FilterOverlay(
         visible = state.filterOverlayVisible,
         baseCurrency = state.baseCurrency,
-        accounts = state.accounts,
+        accounts = state.allAccounts,
         categories = state.categories,
         filter = state.filter,
         allTags = state.allTags,
@@ -309,6 +351,64 @@ private fun BoxWithConstraintsScope.UI(
             onEventHandler.invoke(ReportScreenEvent.OnTagSearch(data = it))
         }
     )
+
+    SaveReportModal(
+        visible = saveModalVisible,
+        period = state.filter?.period,
+        activeReport = state.activeSavedReport,
+        dismiss = { saveModalVisible = false },
+        onSave = { name, rollingMonth, asNew ->
+            onEventHandler.invoke(
+                ReportScreenEvent.SaveReport(
+                    name = name,
+                    rollingMonth = rollingMonth,
+                    asNew = asNew
+                )
+            )
+        },
+        onDelete = {
+            onEventHandler.invoke(ReportScreenEvent.DeleteActiveSavedReport)
+        }
+    )
+}
+
+@Composable
+private fun SavedReportsRow(
+    savedReports: ImmutableList<SavedReport>,
+    activeReportId: SavedReportId?,
+    activeReportModified: Boolean,
+    onOpen: (SavedReport) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(savedReports, key = { it.id.value }) { report ->
+            val active = report.id == activeReportId
+            ListItem(
+                icon = null,
+                defaultIcon = if (active && !activeReportModified) {
+                    R.drawable.ic_bookmark_filled_xs
+                } else {
+                    R.drawable.ic_bookmark_xs
+                },
+                text = if (active && activeReportModified) {
+                    stringResource(R.string.saved_report_edited, report.name)
+                } else {
+                    report.name
+                },
+                compact = true,
+                selectedColor = UI.colors.primary.takeIf { active }
+            ) {
+                onOpen(report)
+            }
+        }
+    }
+}
+
+private enum class SaveButtonState {
+    Hidden, Unsaved, Saved
 }
 
 @Composable
@@ -363,6 +463,8 @@ private fun NoFilterEmptyState(
 
 @Composable
 private fun Toolbar(
+    saveButton: SaveButtonState,
+    onSave: () -> Unit,
     onExport: () -> Unit,
     onFilter: () -> Unit
 ) {
@@ -388,6 +490,23 @@ private fun Toolbar(
         }
 
         Spacer(Modifier.width(16.dp))
+
+        // Save the filter as a report, or edit the saved one
+        if (saveButton != SaveButtonState.Hidden) {
+            val saved = saveButton == SaveButtonState.Saved
+            CircleButtonFilled(
+                icon = if (saved) R.drawable.ic_bookmark_filled_xs else R.drawable.ic_bookmark_xs,
+                contentDescription = stringResource(
+                    if (saved) R.string.edit_saved_report else R.string.save_report
+                ),
+                backgroundColor = if (saved) UI.colors.primary else UI.colors.medium,
+                tint = if (saved) White else UI.colors.pureInverse
+            ) {
+                onSave()
+            }
+
+            Spacer(Modifier.width(12.dp))
+        }
 
         // Filter
         CircleButtonFilled(

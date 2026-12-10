@@ -6,7 +6,7 @@ This guide explains the features Ivy Wallet Plus adds to Ivy Wallet and how to u
 - [Transactions from bank SMS](#transactions-from-bank-sms): [setup](#set-it-up), [patterns](#patterns), [testing](#test-your-patterns), [what happens](#what-happens-when-an-sms-arrives), [fees](#fees), [permissions](#permissions), [out-of-sync warnings](#out-of-sync-warnings)
 - [Accounts](#accounts): [descriptions](#account-descriptions), [balance on any day](#account-balance-on-any-day)
 - [Planned payments and budgets](#planned-payments-and-budgets): [overdue alerts](#overdue-planned-payment-alerts), [merging with a transaction](#merging-a-planned-payment-into-a-transaction), [planned payments in budgets](#planned-payments-in-budgets)
-- [Home and reports](#home-and-reports): [tags left out of income and expense](#tags-left-out-of-income-and-expense), [reports filter](#reports-filter)
+- [Home and reports](#home-and-reports): [tags left out of income and expense](#tags-left-out-of-income-and-expense), [reports filter](#reports-filter), [saved reports](#saved-reports)
 - [Notifications](#notifications)
 - [Ivy Wallet+ name and logo](#ivy-wallet-name-and-logo)
 
@@ -205,7 +205,19 @@ Some transactions aren't really income or spending, like moving money between yo
 
 ### Reports filter
 
-In the reports filter, accounts and categories show as compact chips that wrap onto several lines, in a scrollable area of limited height, instead of a single row you scroll sideways.
+In the reports filter, accounts and categories show as compact chips that wrap onto several lines, in a scrollable area of limited height, instead of a single row you scroll sideways. The filter always lists all your accounts, even after you applied a filter that picked only some of them.
+
+### Saved reports
+
+Save a Reports filter you use often and open it again in one tap.
+
+- **Save:** set a filter in Reports and apply it. Tap the bookmark button next to **Export**, give the report a name and tap **Save**.
+- **Open:** pull down the menu on the Home screen (the arrow at the top right) and tap the report under **Saved reports**. Saved reports also show as chips under the **Reports** title, so you can switch between them there.
+- **Months:** if the filter's period is a month, **Move the month with the calendar** (on by default) keeps it relative: a report saved on the current month always opens on the current month, one saved on last month always opens on the previous month. Turn it off to keep that exact month. Custom ranges keep their dates, **or in the last** counts back from the day you open the report, and **all time** includes everything up to that day.
+- **All accounts or categories:** if you selected every account or every category, accounts and categories you add later are included too. Accounts, categories and tags you delete are left out.
+- **Change or delete:** open the saved report, change the filter, and its chip shows **(edited)** and the bookmark turns back to an outline. Tap the bookmark to update it, rename it, tick **Save as a new report** to keep both, or delete it with the bin button. The **Transfers as income & expenses** checkbox is saved with the report.
+
+Saved reports are kept on the phone, not in backups.
 
 ## Notifications
 

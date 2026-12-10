@@ -218,6 +218,7 @@ fun BoxWithConstraintsScope.HomeUi(
         balance = uiState.balance.toDouble(),
         currency = baseCurrency,
         buffer = uiState.buffer.amount.toDouble(),
+        savedReports = uiState.savedReports,
         onSwitchTheme = {
             onEvent(HomeEvent.SwitchTheme)
         },
@@ -432,7 +433,8 @@ private fun BoxWithConstraintsScope.PreviewHomeTab(isDark: Boolean = false) {
                 hideBalance = false,
                 hideIncome = false,
                 expanded = false,
-                shouldShowAccountSpecificColorInTransactions = false
+                shouldShowAccountSpecificColorInTransactions = false,
+                savedReports = persistentListOf(),
             ),
             onEvent = {}
         )

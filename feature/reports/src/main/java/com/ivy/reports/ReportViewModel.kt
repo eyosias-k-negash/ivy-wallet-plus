@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import com.ivy.data.temp.migration.getTransactionType
 import com.ivy.data.temp.migration.getValue
 import com.ivy.domain.RootScreen
 import com.ivy.domain.features.Features
+import com.ivy.domain.reports.SavedReportId
 import com.ivy.domain.usecase.csv.ExportCsvUseCase
 import com.ivy.frp.filterSuspend
 import com.ivy.legacy.IvyWalletCtx
@@ -44,6 +46,7 @@ import com.ivy.legacy.utils.scopedIOThread
 import com.ivy.legacy.utils.timeNowUTC
 import com.ivy.legacy.utils.toLowerCaseLocal
 import com.ivy.legacy.utils.uiThread
+import com.ivy.navigation.ReportScreen
 import com.ivy.ui.ComposeViewModel
 import com.ivy.ui.R
 import com.ivy.wallet.domain.action.account.AccountsAct
@@ -90,7 +93,8 @@ class ReportViewModel @Inject constructor(
     private val exportCsvUseCase: ExportCsvUseCase,
     private val timeProvider: TimeProvider,
     private val timeConverter: TimeConverter,
-    private val features: Features
+    private val features: Features,
+    private val savedReportSession: SavedReportSession,
 ) : ComposeViewModel<ReportScreenState, ReportScreenEvent>() {
     private val unSpecifiedCategory =
         Category(
@@ -126,6 +130,12 @@ class ReportViewModel @Inject constructor(
     private var showTransfersAsIncExpCheckbox by mutableStateOf(false)
     private var treatTransfersAsIncExp by mutableStateOf(false)
     private var allTags by mutableStateOf<ImmutableList<Tag>>(persistentListOf())
+
+    /** Every account, for the filter. [accounts] only holds the ones the current filter picked. */
+    private var allAccounts by mutableStateOf<ImmutableList<Account>>(persistentListOf())
+
+    /** The last [ReportScreen] handled, compared by identity. See [onScreenOpened]. */
+    private var lastOpenedScreen: ReportScreen? = null
 
     private var tagSearchJob: Job? = null
     private val tagSearchDebounceTimeInMills: Long = 500
@@ -165,7 +175,16 @@ class ReportViewModel @Inject constructor(
             upcomingIncome = upcomingIncome,
             upcomingTransactions = upcomingTransactions,
             allTags = allTags,
-            showAccountColorsInTransactions = getShouldShowAccountSpecificColorInTransactions()
+            showAccountColorsInTransactions = getShouldShowAccountSpecificColorInTransactions(),
+            allAccounts = allAccounts,
+            savedReports = savedReportSession.savedReports
+                .collectAsState(initial = emptyList()).value.toImmutableList(),
+            activeSavedReport = savedReportSession.active,
+            activeSavedReportModified = savedReportSession.isModified(
+                filter = filter,
+                choices = filterChoices(),
+                transfersAsIncomeExpense = treatTransfersAsIncExp
+            ),
         )
     }
 
@@ -188,6 +207,15 @@ class ReportViewModel @Inject constructor(
                 )
 
                 is ReportScreenEvent.OnTagSearch -> onTagSearch(event.data)
+                is ReportScreenEvent.OnScreenOpened -> onScreenOpened(event.screen)
+                is ReportScreenEvent.OpenSavedReport -> openSavedReport(event.savedReportId)
+                is ReportScreenEvent.SaveReport -> saveReport(
+                    name = event.name,
+                    rollingMonth = event.rollingMonth,
+                    asNew = event.asNew
+                )
+
+                is ReportScreenEvent.DeleteActiveSavedReport -> savedReportSession.deleteActive()
             }
         }
     }
@@ -215,6 +243,7 @@ class ReportViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             baseCurrency = baseCurrencyAct(Unit)
             accounts = accountsAct(Unit)
+            allAccounts = accounts
             categories =
                 (listOf(unSpecifiedCategory) + categoryRepository.findAll()).toImmutableList()
             allTags = tagRepository.findAll().toImmutableList()
@@ -224,20 +253,8 @@ class ReportViewModel @Inject constructor(
     private suspend fun setFilter(reportFilter: ReportFilter?) {
         scopedIOThread { scope ->
             if (reportFilter == null) {
-                setReportValues(
-                    income = 0.00,
-                    expense = 0.00,
-                    upcomingIncomeExpenseTransferPair = IncomeExpenseTransferPair.zero(),
-                    overDueIncomeExpenseTransferPair = IncomeExpenseTransferPair.zero(),
-                    history = persistentListOf(),
-                    upcomingTransactions = persistentListOf(),
-                    overdueTransactions = persistentListOf(),
-                    accounts = accountsAct(Unit),
-                    reportFilter = filter,
-                    accountIdFilters = persistentListOf(),
-                    transactions = persistentListOf(),
-                    balanceValue = 0.00
-                )
+                savedReportSession.clear()
+                clearReport(reportFilter = filter)
                 return@scopedIOThread
             }
 
@@ -523,6 +540,81 @@ class ReportViewModel @Inject constructor(
 
     private fun calculateBalance(incomeExpenseTransferPair: IncomeExpenseTransferPair): BigDecimal {
         return incomeExpenseTransferPair.income + incomeExpenseTransferPair.transferIncome - incomeExpenseTransferPair.expense - incomeExpenseTransferPair.transferExpense
+    }
+
+    /**
+     * Opens the saved report the screen was navigated with. Coming back to the same
+     * screen (e.g. from the pie chart) gives the same [ReportScreen] instance back, so the
+     * identity check keeps the user's edits instead of reopening the saved report.
+     */
+    private suspend fun onScreenOpened(screen: ReportScreen) {
+        if (screen === lastOpenedScreen) return
+        lastOpenedScreen = screen
+        screen.savedReportId?.let { openSavedReport(it) }
+    }
+
+    private suspend fun openSavedReport(id: SavedReportId) {
+        withContext(Dispatchers.IO) {
+            baseCurrency = baseCurrencyAct(Unit)
+            allAccounts = accountsAct(Unit)
+            categories =
+                (listOf(unSpecifiedCategory) + categoryRepository.findAll()).toImmutableList()
+            val opened = savedReportSession.open(
+                id = id,
+                choices = filterChoices(),
+                existingTagIds = tagRepository.findAll().map { it.id }.toSet(),
+                baseCurrency = baseCurrency,
+            ) ?: return@withContext
+
+            onTreatTransfersAsIncomeExpense(opened.report.transfersAsIncomeExpense)
+            if (opened.filter.validate()) {
+                setFilter(opened.filter)
+            } else {
+                // Its accounts or categories were all deleted: let the user pick new ones.
+                clearReport(reportFilter = opened.filter)
+                filterOverlayVisible = true
+            }
+        }
+    }
+
+    private suspend fun saveReport(name: String, rollingMonth: Boolean, asNew: Boolean) {
+        val currentFilter = filter ?: return
+        if (!currentFilter.validate() || name.isBlank()) return
+        withContext(Dispatchers.IO) {
+            allAccounts = accountsAct(Unit)
+            savedReportSession.save(
+                filter = currentFilter,
+                name = name,
+                rollingMonth = rollingMonth,
+                asNew = asNew,
+                choices = filterChoices(),
+                transfersAsIncomeExpense = treatTransfersAsIncExp,
+            )
+        }
+    }
+
+    private fun filterChoices(): FilterChoices = FilterChoices(
+        accounts = allAccounts,
+        categories = categories,
+        uncategorized = unSpecifiedCategory,
+    )
+
+    /** Empties the report, e.g. when the filter is cleared. */
+    private suspend fun clearReport(reportFilter: ReportFilter?) {
+        setReportValues(
+            income = 0.00,
+            expense = 0.00,
+            upcomingIncomeExpenseTransferPair = IncomeExpenseTransferPair.zero(),
+            overDueIncomeExpenseTransferPair = IncomeExpenseTransferPair.zero(),
+            history = persistentListOf(),
+            upcomingTransactions = persistentListOf(),
+            overdueTransactions = persistentListOf(),
+            accounts = accountsAct(Unit),
+            reportFilter = reportFilter,
+            accountIdFilters = persistentListOf(),
+            transactions = persistentListOf(),
+            balanceValue = 0.00
+        )
     }
 
     private suspend fun export(context: Context) {

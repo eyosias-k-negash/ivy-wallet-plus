@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -50,6 +53,8 @@ import com.ivy.base.legacy.Theme
 import com.ivy.design.l0_system.UI
 import com.ivy.design.l0_system.style
 import com.ivy.design.utils.thenIf
+import com.ivy.domain.legacy.ui.theme.components.ListItem
+import com.ivy.domain.reports.SavedReport
 import com.ivy.legacy.Constants
 import com.ivy.legacy.ivyWalletCtx
 import com.ivy.legacy.rootScreen
@@ -81,6 +86,8 @@ import com.ivy.wallet.ui.theme.components.CircleButtonFilled
 import com.ivy.wallet.ui.theme.components.IvyIcon
 import com.ivy.wallet.ui.theme.modal.AddModalBackHandling
 import com.ivy.wallet.ui.theme.wallet.AmountCurrencyB1
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -94,6 +101,7 @@ fun BoxWithConstraintsScope.MoreMenu(
     buffer: Double,
     currency: String,
     theme: Theme,
+    savedReports: ImmutableList<SavedReport>,
 
     setExpanded: (Boolean) -> Unit,
     onSwitchTheme: () -> Unit,
@@ -188,6 +196,7 @@ fun BoxWithConstraintsScope.MoreMenu(
 
             Content(
                 theme = theme,
+                savedReports = savedReports,
                 onSwitchTheme = onSwitchTheme,
                 balance = balance,
                 buffer = buffer,
@@ -228,6 +237,7 @@ private fun ColumnScope.Content(
     buffer: Double,
     currency: String,
     theme: Theme,
+    savedReports: ImmutableList<SavedReport>,
 
     onSwitchTheme: () -> Unit,
     onBufferClick: () -> Unit,
@@ -249,6 +259,14 @@ private fun ColumnScope.Content(
         onSwitchTheme = onSwitchTheme
     )
 
+    if (savedReports.isNotEmpty()) {
+        Spacer(Modifier.height(32.dp))
+
+        SavedReports(savedReports = savedReports) {
+            nav.navigateTo(ReportScreen(savedReportId = it.id))
+        }
+    }
+
     Spacer(Modifier.height(40.dp))
 
     Buffer(
@@ -263,6 +281,40 @@ private fun ColumnScope.Content(
     OpenSource()
 
     Spacer(Modifier.weight(1f))
+}
+
+/** Opens a saved Reports filter in one tap. */
+@Composable
+private fun SavedReports(
+    savedReports: ImmutableList<SavedReport>,
+    onOpen: (SavedReport) -> Unit,
+) {
+    Column {
+        Text(
+            modifier = Modifier.padding(start = 24.dp),
+            text = stringResource(R.string.saved_reports),
+            style = UI.typo.b2.style()
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(savedReports, key = { it.id.value }) { report ->
+                ListItem(
+                    icon = null,
+                    defaultIcon = R.drawable.ic_bookmark_xs,
+                    text = report.name,
+                    selectedColor = UI.colors.pure
+                ) {
+                    onOpen(report)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -514,7 +566,7 @@ private fun QuickAccess(
                 icon = R.drawable.home_more_menu_reports,
                 label = stringResource(R.string.reports),
             ) {
-                nav.navigateTo(ReportScreen)
+                nav.navigateTo(ReportScreen(savedReportId = null))
             }
 
             Spacer(Modifier.weight(1f))
@@ -590,6 +642,7 @@ private fun BoxWithConstraintsScope.Preview_Expanded() {
             buffer = 5000.0,
             currency = "BGN",
             theme = Theme.LIGHT,
+            savedReports = persistentListOf(),
             setExpanded = {
             },
             onSwitchTheme = {},
@@ -611,6 +664,7 @@ private fun BoxWithConstraintsScope.Preview() {
             buffer = 5000.0,
             currency = "BGN",
             theme = Theme.LIGHT,
+            savedReports = persistentListOf(),
             setExpanded = {
                 expanded = it
             },

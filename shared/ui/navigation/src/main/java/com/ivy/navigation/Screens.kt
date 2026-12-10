@@ -2,6 +2,7 @@ package com.ivy.navigation
 
 import com.ivy.base.legacy.Transaction
 import com.ivy.base.model.TransactionType
+import com.ivy.domain.reports.SavedReportId
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import java.util.UUID
@@ -107,7 +108,14 @@ data class ImportScreen(
         get() = true
 }
 
-data object ReportScreen : Screen {
+/**
+ * @param savedReportId a saved report to open right away. Without one, Reports opens with
+ * the filter the user last applied.
+ */
+@Suppress("DataClassTypedIDs") // savedReportId is typed; the rule flags any "...Id" name
+data class ReportScreen(
+    val savedReportId: SavedReportId?,
+) : Screen {
     override val isLegacy: Boolean
         get() = true
 }

@@ -540,4 +540,25 @@
         <item quantity="one">This deletes %1$d audio note (%2$s) from this device and removes it from its transaction. The transaction is kept. Backups don\'t include attachments, so the audio note can\'t be restored.</item>
         <item quantity="other">This deletes %1$d audio notes (%2$s) from this device and removes them from their transactions. The transactions are kept. Backups don\'t include attachments, so the audio notes can\'t be restored.</item>
     </plurals>
+    <string name="saved_reports">Saved reports</string>
+    <string name="save_report">Save report</string>
+    <string name="edit_saved_report">Edit saved report</string>
+    <string name="report_name">Report name</string>
+    <string name="saved_report_edited">%1$s (edited)</string>
+    <string name="saved_report_move_with_calendar">Move the month with the calendar</string>
+    <string name="saved_report_opens_current_month">Opens on the current month every time</string>
+    <string name="saved_report_opens_previous_month">Opens on the previous month every time</string>
+    <string name="saved_report_opens_next_month">Opens on the next month every time</string>
+    <plurals name="saved_report_opens_months_before">
+        <item quantity="one">Opens %1$d month before the current one every time</item>
+        <item quantity="other">Opens %1$d months before the current one every time</item>
+    </plurals>
+    <plurals name="saved_report_opens_months_after">
+        <item quantity="one">Opens %1$d month after the current one every time</item>
+        <item quantity="other">Opens %1$d months after the current one every time</item>
+    </plurals>
+    <string name="saved_report_opens_fixed_month">Always opens on %1$s</string>
+    <string name="save_as_new_report">Save as a new report</string>
+    <string name="delete_saved_report_question">Delete saved report?</string>
+    <string name="delete_saved_report_warning">“%1$s” will be removed from your saved reports. Your transactions aren\'t affected.</string>
 </resources>
